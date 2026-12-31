@@ -5,6 +5,7 @@ package tv.soloviev.live
 import android.content.pm.ActivityInfo
 import android.os.Bundle
 import android.view.View
+import android.view.KeyEvent
 import android.view.WindowManager
 import android.webkit.CookieManager
 import android.webkit.WebChromeClient
@@ -51,6 +52,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.border
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusable
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
@@ -94,6 +100,14 @@ class MainActivity : ComponentActivity() {
     private var activePlayer: ExoPlayer? = null
     private var fallbackWebView: WebView? = null
     private var resumeAfterPause = false
+    private var remoteKeyHandler: ((Int) -> Boolean)? = null
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_DOWN) {
+            if (remoteKeyHandler?.invoke(event.keyCode) == true) return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -105,7 +119,8 @@ class MainActivity : ComponentActivity() {
             MaterialTheme {
                 LiveScreen(
                     onPlayerCreated = { activePlayer = it },
-                    onWebViewCreated = { fallbackWebView = it }
+                    onWebViewCreated = { fallbackWebView = it },
+                    onRemoteKeyHandler = { remoteKeyHandler = it }
                 )
             }
         }
@@ -148,7 +163,8 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun LiveScreen(
     onPlayerCreated: (ExoPlayer?) -> Unit,
-    onWebViewCreated: (WebView?) -> Unit
+    onWebViewCreated: (WebView?) -> Unit,
+    onRemoteKeyHandler: (((Int) -> Boolean)?) -> Unit
 ) {
     val context = LocalContext.current
     val httpFactory = remember {
@@ -176,10 +192,116 @@ private fun LiveScreen(
     var interactionToken by remember { mutableStateOf(0) }
     var selectedQuality by remember { mutableStateOf("Авто") }
     var qualities by remember { mutableStateOf(emptyList<VideoQuality>()) }
+    var embeddedWebView by remember { mutableStateOf<WebView?>(null) }
+    var fallbackPaused by remember { mutableStateOf(false) }
+    var pauseButtonFocused by remember { mutableStateOf(false) }
+    val rootFocusRequester = remember { FocusRequester() }
+    val pauseFocusRequester = remember { FocusRequester() }
 
     fun revealControls() {
         controlsVisible = true
         interactionToken++
+    }
+
+    fun sendFallbackCommand(command: String) {
+        val script = """
+            (function() {
+                var message = JSON.stringify({type: '$command', data: {}});
+                document.querySelectorAll('iframe').forEach(function(frame) {
+                    try { frame.contentWindow.postMessage(message, '*'); } catch (e) {}
+                });
+                document.querySelectorAll('video').forEach(function(video) {
+                    try {
+                        if ('$command' === 'player:pause') video.pause();
+                        else video.play();
+                    } catch (e) {}
+                });
+            })();
+        """.trimIndent()
+        embeddedWebView?.evaluateJavascript(script, null)
+    }
+
+    fun setPlayback(playing: Boolean) {
+        if (useEmbedFallback) {
+            fallbackPaused = !playing
+            sendFallbackCommand(if (playing) "player:play" else "player:pause")
+        } else {
+            if (playing) player.play() else player.pause()
+        }
+        revealControls()
+    }
+
+    fun handleRemoteKey(keyCode: Int): Boolean {
+        return when (keyCode) {
+            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
+            KeyEvent.KEYCODE_BUTTON_A,
+            KeyEvent.KEYCODE_SPACE -> {
+                val playing = if (useEmbedFallback) fallbackPaused else player.isPlaying
+                setPlayback(!playing)
+                true
+            }
+            KeyEvent.KEYCODE_MEDIA_PLAY -> {
+                setPlayback(true)
+                true
+            }
+            KeyEvent.KEYCODE_MEDIA_PAUSE -> {
+                setPlayback(false)
+                true
+            }
+            KeyEvent.KEYCODE_MEDIA_REWIND -> {
+                revealControls()
+                if (!useEmbedFallback && player.isCurrentMediaItemSeekable) player.seekBack()
+                true
+            }
+            KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> {
+                revealControls()
+                if (!useEmbedFallback && player.isCurrentMediaItemSeekable) player.seekForward()
+                true
+            }
+            KeyEvent.KEYCODE_DPAD_CENTER,
+            KeyEvent.KEYCODE_ENTER,
+            KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                if (!controlsVisible) {
+                    revealControls()
+                    true
+                } else {
+                    false
+                }
+            }
+            KeyEvent.KEYCODE_DPAD_UP,
+            KeyEvent.KEYCODE_DPAD_DOWN,
+            KeyEvent.KEYCODE_DPAD_LEFT,
+            KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                if (!controlsVisible) {
+                    revealControls()
+                    true
+                } else {
+                    revealControls()
+                    false
+                }
+            }
+            KeyEvent.KEYCODE_MENU,
+            KeyEvent.KEYCODE_SETTINGS -> {
+                revealControls()
+                qualityMenuExpanded = true
+                true
+            }
+            else -> false
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        rootFocusRequester.requestFocus()
+    }
+
+    LaunchedEffect(controlsVisible) {
+        if (controlsVisible) pauseFocusRequester.requestFocus()
+        else rootFocusRequester.requestFocus()
+    }
+
+    DisposableEffect(player, useEmbedFallback) {
+        onRemoteKeyHandler { keyCode -> handleRemoteKey(keyCode) }
+        onDispose { onRemoteKeyHandler(null) }
     }
 
     DisposableEffect(player) {
@@ -214,8 +336,8 @@ private fun LiveScreen(
         }
     }
 
-    LaunchedEffect(controlsVisible, interactionToken, useEmbedFallback) {
-        if (controlsVisible && !useEmbedFallback) {
+    LaunchedEffect(controlsVisible, interactionToken) {
+        if (controlsVisible) {
             delay(5_000)
             controlsVisible = false
             qualityMenuExpanded = false
@@ -254,6 +376,7 @@ private fun LiveScreen(
                         }
                         CookieManager.getInstance().setAcceptCookie(true)
                         CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+                        embeddedWebView = this
                         onWebViewCreated(this)
                         loadUrl(RUTUBE_LIVE_URL)
                     }
@@ -273,6 +396,18 @@ private fun LiveScreen(
                 },
                 update = { it.player = player }
             )
+
+
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .focusRequester(rootFocusRequester)
+                .focusable()
+                .pointerInput(Unit) {
+                    detectTapGestures { revealControls() }
+                }
+        )
 
             Box(
                 modifier = Modifier
@@ -320,6 +455,7 @@ private fun LiveScreen(
                             Spacer(Modifier.weight(1f))
                             Box {
                                 Surface(
+                                    modifier = Modifier.focusable(),
                                     onClick = {
                                         qualityMenuExpanded = true
                                         revealControls()
@@ -403,26 +539,30 @@ private fun LiveScreen(
                     Surface(
                         modifier = Modifier
                             .align(Alignment.Center)
-                            .size(76.dp),
+                            .size(112.dp)
+                            .focusRequester(pauseFocusRequester)
+                            .onFocusChanged { pauseButtonFocused = it.isFocused }
+                            .focusable()
+                            .border(
+                                width = if (pauseButtonFocused) 2.dp else 1.dp,
+                                color = Color.White.copy(alpha = if (pauseButtonFocused) 0.78f else 0.18f),
+                                shape = CircleShape
+                            ),
                         shape = CircleShape,
-                        color = Color(0xD91B2028),
-                        onClick = {
-                            if (player.isPlaying) player.pause() else player.play()
-                            revealControls()
-                        }
+                        color = if (pauseButtonFocused) Color(0x88616D7D) else Color(0x66434D5D),
+                        onClick = { setPlayback(if (useEmbedFallback) fallbackPaused else !player.isPlaying) }
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
-                                imageVector = if (player.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                                contentDescription = if (player.isPlaying) "Пауза" else "Воспроизвести",
+                                imageVector = if (if (useEmbedFallback) !fallbackPaused else player.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                contentDescription = if (if (useEmbedFallback) !fallbackPaused else player.isPlaying) "Пауза" else "Воспроизвести",
                                 tint = Color.White,
-                                modifier = Modifier.size(34.dp)
+                                modifier = Modifier.size(50.dp)
                             )
                         }
                     }
                 }
             }
-        }
 
         if (isLoading) {
             Column(
