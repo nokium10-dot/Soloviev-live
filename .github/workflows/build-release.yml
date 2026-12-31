@@ -75,16 +75,16 @@ jobs:
           test -x "$APKSIGNER"
           "$APKSIGNER" verify --verbose "$RELEASE_APK"
           mkdir -p output
-          cp "$RELEASE_APK" "output/SolovievLiveTV-v1.1.2.apk"
-          cp "$DEBUG_APK" "output/SolovievLiveTV-v1.1.2-debug.apk"
-          sha256sum "output/SolovievLiveTV-v1.1.2.apk" | tee output/SHA256SUMS.txt
+          cp "$RELEASE_APK" "output/SolovievLiveTV-v1.2.0.apk"
+          cp "$DEBUG_APK" "output/SolovievLiveTV-v1.2.0-debug.apk"
+          sha256sum "output/SolovievLiveTV-v1.2.0.apk" | tee output/SHA256SUMS.txt
 
       - name: Upload signed Release APK
         uses: actions/upload-artifact@v4
         with:
-          name: SolovievLiveTV-release-v1.1.2
+          name: SolovievLiveTV-release-v1.2.0
           path: |
-            output/SolovievLiveTV-v1.1.2.apk
+            output/SolovievLiveTV-v1.2.0.apk
             output/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 30
@@ -92,8 +92,8 @@ jobs:
       - name: Upload Debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: SolovievLiveTV-debug-v1.1.2
-          path: output/SolovievLiveTV-v1.1.2-debug.apk
+          name: SolovievLiveTV-debug-v1.2.0
+          path: output/SolovievLiveTV-v1.2.0-debug.apk
           if-no-files-found: error
           retention-days: 7
 
@@ -101,19 +101,17 @@ jobs:
         if: github.event_name == 'push' && startsWith(github.event.head_commit.message, '[release]')
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.1.2
-          name: Soloviev Live TV 1.1.2
+          tag_name: v1.2.0
+          name: Soloviev Live TV 1.2.0
           draft: false
           prerelease: false
           files: |
-            output/SolovievLiveTV-v1.1.2.apk
+            output/SolovievLiveTV-v1.2.0.apk
             output/SHA256SUMS.txt
           body: |
-            ## Soloviev Live TV 1.1.2
+            ## Soloviev Live TV 1.2.0
 
-            - Full-screen playback starts immediately on app launch.
-            - Controls appear on tap and auto-hide after inactivity.
-            - Icon-only playback controls: pause/play, seek backward and forward.
-            - Settings and broadcast archive are accessible from the overlay.
-            - The previous app ID and signing identity are preserved for installation over 1.1.0.
-            - Default playback quality is 360p; playback uses the RUTUBE live player.
+            - Opens the Soloviev Live RUTUBE broadcast immediately at launch.
+            - Full-screen landscape playback with one pause/play button.
+            - No channel picker, launch screen, archive or settings panel.
+            - Keeps the existing tv.soloviev.live application ID and signing identity for updates over earlier builds.
