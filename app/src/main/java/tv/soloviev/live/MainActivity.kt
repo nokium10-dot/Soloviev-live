@@ -10,6 +10,7 @@ import android.os.Looper
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
+import android.view.ViewGroup
 import android.view.WindowManager
 import android.webkit.WebChromeClient
 import android.webkit.WebSettings
@@ -181,7 +182,7 @@ class MainActivity : Activity() {
             visibility = View.GONE
             isFillViewport = true
             isVerticalScrollBarEnabled = true
-            addView(sidePanel, ScrollView.LayoutParams(-1, -2))
+            addView(sidePanel, ViewGroup.LayoutParams(-1, -2))
         }
         root.addView(sidePanelScroll, panelParams)
 
