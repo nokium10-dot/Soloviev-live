@@ -8,12 +8,13 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: soloviev-live-android-build
+  cancel-in-progress: true
+
 jobs:
   build:
-    runs-on: ubuntu-latest
-    env:
-      ANDROID_HOME: /usr/local/lib/android/sdk
-      ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
+    runs-on: ubuntu-24.04
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -24,65 +25,74 @@ jobs:
           distribution: temurin
           java-version: "17"
 
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+
+      - name: Install Android API 37.2
+        run: sdkmanager "platforms;android-37.2" "build-tools;36.0.0"
+
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: "9.3.1"
+          gradle-version: "9.6.0"
 
-      - name: Install Android 17 SDK
-        shell: bash
-        run: |
-          set -euo pipefail
-          SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager | sort -V | tail -n 1)"
-          test -x "$SDKMANAGER"
-          yes | "$SDKMANAGER" --licenses >/dev/null || true
-          "$SDKMANAGER" "platforms;android-37.0" "build-tools;36.0.0"
-          test -f "$ANDROID_HOME/platforms/android-37.0/android.jar"
-
-      - name: Restore persistent signing key
+      - name: Restore persistent APK signing key
         uses: actions/cache@v4
         with:
           path: ~/.android/debug.keystore
           key: soloviev-live-app-signing-key-v1
 
-      - name: Create or restore stable app signing key
+      - name: Prepare stable signing key
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p "$HOME/.android"
           if [ ! -s "$HOME/.android/debug.keystore" ]; then
-            keytool -genkeypair -noprompt -v \
-              -keystore "$HOME/.android/debug.keystore" \
-              -storetype JKS \
-              -storepass android \
-              -keypass android \
-              -alias androiddebugkey \
-              -keyalg RSA -keysize 2048 -validity 10000 \
-              -dname "CN=Android Debug, OU=Android, O=Android, C=US"
+            keytool -genkeypair -v -keystore "$HOME/.android/debug.keystore" \
+              -storepass android -alias androiddebugkey -keypass android \
+              -dname "CN=Soloviev Live TV,O=Soloviev Live,C=US" \
+              -keyalg RSA -keysize 2048 -validity 10000
           fi
-          keytool -list -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey >/dev/null
+          keytool -list -keystore "$HOME/.android/debug.keystore" \
+            -storepass android -alias androiddebugkey >/dev/null
 
-      - name: Build debug APK
-        run: gradle :app:assembleDebug --stacktrace
+      - name: Build debug and signed release APKs
+        working-directory: .
+        run: |
+          gradle --no-daemon :app:assembleDebug :app:assembleRelease --stacktrace
 
-      - name: Build signed release APK
-        run: gradle :app:assembleRelease --stacktrace
+      - name: Verify and prepare APKs
+        shell: bash
+        run: |
+          set -euo pipefail
+          DEBUG_APK="app/build/outputs/apk/debug/app-debug.apk"
+          RELEASE_APK="app/build/outputs/apk/release/app-release.apk"
+          test -s "$DEBUG_APK"
+          test -s "$RELEASE_APK"
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
+          test -x "$APKSIGNER"
+          "$APKSIGNER" verify --verbose "$RELEASE_APK"
+          mkdir -p output
+          cp "$RELEASE_APK" "output/SolovievLiveTV-v1.1.0.apk"
+          cp "$DEBUG_APK" "output/SolovievLiveTV-v1.1.0-debug.apk"
+          sha256sum "output/SolovievLiveTV-v1.1.0.apk" | tee output/SHA256SUMS.txt
 
-      - name: Rename release APK
-        run: cp app/build/outputs/apk/release/app-release.apk SolovievLiveTV-${{ github.run_number }}.apk
-
-      - name: Upload signed release APK
+      - name: Upload signed Release APK
         uses: actions/upload-artifact@v4
         with:
-          name: SolovievLiveTV-release-${{ github.run_number }}
-          path: SolovievLiveTV-${{ github.run_number }}.apk
+          name: SolovievLiveTV-release-v1.1.0
+          path: |
+            output/SolovievLiveTV-v1.1.0.apk
+            output/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 30
 
-      - name: Upload debug APK for diagnostics
+      - name: Upload Debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: SolovievLiveTV-debug-${{ github.run_number }}
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: SolovievLiveTV-debug-v1.1.0
+          path: output/SolovievLiveTV-v1.1.0-debug.apk
           if-no-files-found: error
           retention-days: 7
