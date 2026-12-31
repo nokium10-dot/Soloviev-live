@@ -267,7 +267,7 @@ private fun LiveScreen(
                         useController = false
                         resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
                         setShutterBackgroundColor(android.graphics.Color.BLACK)
-                        player = player
+                        this.player = player
                     }
                 },
                 update = { it.player = player }
