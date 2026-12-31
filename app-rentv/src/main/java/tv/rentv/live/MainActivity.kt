@@ -250,13 +250,13 @@ private fun RenTvScreen(
                 if (selectedControl == "quality") {
                     openOfficialQualityMenu()
                 } else {
-                    runPageCommand(isPaused)
+                    runPageCommand(!isPaused)
                 }
                 true
             }
             KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
             KeyEvent.KEYCODE_SPACE -> {
-                runPageCommand(isPaused)
+                runPageCommand(!isPaused)
                 true
             }
             KeyEvent.KEYCODE_MEDIA_PLAY -> {
@@ -373,7 +373,7 @@ private fun RenTvScreen(
                                 src="$REN_EMBED_URL"
                                 title="Прямой эфир РЕН ТВ"
                                 frameborder="0"
-                                allow="autoplay; clipboard-write; fullscreen; picture-in-picture"
+                                allow="autoplay; encrypted-media; clipboard-write; fullscreen; picture-in-picture"
                                 allowfullscreen
                                 webkitallowfullscreen
                                 mozallowfullscreen>
@@ -421,12 +421,15 @@ private fun RenTvScreen(
 
                                         if (message.type === 'player:ready') {
                                             playerReady = true;
+                                            postToPlayer('player:play', {});
                                             postToPlayer('player:unMute', {});
                                             postToPlayer('player:setVolume', {volume: 1});
+                                            window.setTimeout(function() {
+                                                postToPlayer('player:unMute', {});
+                                                postToPlayer('player:setVolume', {volume: 1});
+                                            }, 350);
 
-                                            if (pendingCommands.length === 0) {
-                                                postToPlayer('player:play', {});
-                                            } else {
+                                            if (pendingCommands.length !== 0) {
                                                 var queued = pendingCommands.splice(0);
                                                 queued.forEach(function(command) {
                                                     postToPlayer(command.type, command.data);
@@ -595,7 +598,7 @@ private fun RenTvScreen(
                     color = Color(0x66434D5D),
                     onClick = {
                         selectedControl = "pause"
-                        runPageCommand(isPaused)
+                        runPageCommand(!isPaused)
                     }
                 ) {
                     Box(contentAlignment = Alignment.Center) {
