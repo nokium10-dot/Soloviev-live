@@ -78,9 +78,7 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 
-private const val RUTUBE_VIDEO_ID = "c9b87c0b00cfff9b37f95b9c8e4eed42"
 private const val RUTUBE_LIVE_URL = "https://rutube.ru/live/video/c9b87c0b00cfff9b37f95b9c8e4eed42/"
-private const val RUTUBE_EMBED_URL = "https://rutube.ru/play/embed/c9b87c0b00cfff9b37f95b9c8e4eed42?autoplay=true&skinColor=000000&q=720"
 private const val RUTUBE_OPTIONS_URL = "https://rutube.ru/api/play/options/c9b87c0b00cfff9b37f95b9c8e4eed42/?format=json&no_404=true&mq=all&pver=v2&client=wdp&av1=1&ac_client=web&referer=https%3A%2F%2Frutube.ru%2Flive%2Fvideo%2Fc9b87c0b00cfff9b37f95b9c8e4eed42%2F"
 private const val RUTUBE_ORIGIN = "https://rutube.ru"
 private const val PLAYER_USER_AGENT = "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
@@ -160,7 +158,7 @@ private fun LiveScreen(
                 mapOf(
                     "Referer" to RUTUBE_LIVE_URL,
                     "Origin" to RUTUBE_ORIGIN,
-                    "User-Agent" to "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36"
+                    "User-Agent" to PLAYER_USER_AGENT
                 )
             )
     }
