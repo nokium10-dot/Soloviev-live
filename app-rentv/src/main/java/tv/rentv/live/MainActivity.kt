@@ -389,9 +389,9 @@ private fun RenTvScreen(
                                     function postToPlayer(type, data) {
                                         if (!frame || !frame.contentWindow) return;
                                         try {
-                                            frame.contentWindow.postMessage(
-                                                JSON.stringify({type: type, data: data || {}}), '*'
-                                            );
+                                            var message = {type: type};
+                                            if (data && Object.keys(data).length > 0) message.data = data;
+                                            frame.contentWindow.postMessage(JSON.stringify(message), '*');
                                         } catch (e) {}
                                     }
 
