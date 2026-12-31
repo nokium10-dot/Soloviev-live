@@ -100,7 +100,7 @@ class MainActivity : ComponentActivity() {
             )
     }
 
-    private fun showCustomView(view: View, callback: WebChromeClient.CustomViewCallback) {
+    fun showCustomView(view: View, callback: WebChromeClient.CustomViewCallback) {
         if (customView != null) {
             callback.onCustomViewHidden()
             return
@@ -118,7 +118,7 @@ class MainActivity : ComponentActivity() {
         applyImmersiveMode()
     }
 
-    private fun hideCustomView() {
+    fun hideCustomView() {
         val view = customView ?: return
         (window.decorView as FrameLayout).removeView(view)
         customView = null
@@ -294,17 +294,11 @@ private fun RenTvScreen(
                             view: View,
                             callback: CustomViewCallback
                         ) {
-                            val activity = context as? MainActivity
-                            activity?.let { it.javaClass.getDeclaredMethod(
-                                "showCustomView", View::class.java, CustomViewCallback::class.java
-                            ).apply { isAccessible = true }.invoke(it, view, callback) }
+                            (context as? MainActivity)?.showCustomView(view, callback)
                         }
 
                         override fun onHideCustomView() {
-                            val activity = context as? MainActivity
-                            activity?.let { it.javaClass.getDeclaredMethod(
-                                "hideCustomView"
-                            ).apply { isAccessible = true }.invoke(it) }
+                            (context as? MainActivity)?.hideCustomView()
                         }
                     }
 
