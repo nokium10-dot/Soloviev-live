@@ -22,7 +22,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import kotlin.math.abs
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -444,9 +444,29 @@ private fun RenTvScreen(
                 .fillMaxSize()
                 .pointerInput(Unit) {
                     awaitEachGesture {
-                        awaitFirstDown(requireUnconsumed = false)
-                        waitForUpOrCancellation()
-                        revealControls()
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        var lastPosition = down.position
+                        var totalX = 0f
+                        var totalY = 0f
+                        var released = false
+                        while (!released) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == down.id }
+                            if (change != null) {
+                                val delta = change.position - lastPosition
+                                totalX += delta.x
+                                totalY += delta.y
+                                lastPosition = change.position
+                            }
+                            released = event.changes.none { it.pressed }
+                        }
+                        val swipeLeft = totalX < -80.dp.toPx() && abs(totalX) > abs(totalY) * 1.25f
+                        if (swipeLeft) {
+                            controlsVisible = false
+                            qualityMenuExpanded = false
+                        } else {
+                            revealControls()
+                        }
                     }
                 }
         )
