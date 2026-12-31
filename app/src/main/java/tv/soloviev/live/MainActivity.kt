@@ -987,16 +987,34 @@ iframe{position:absolute;inset:0;width:100%;height:100%;border:0;background:#000
 
 private fun rutubeWatchPageFullscreenScript(): String = """
 (function(){
+  function findPlayer(){
+    return document.querySelector('iframe[src*="/play/embed/"]') ||
+           document.querySelector('video') ||
+           document.querySelector('[class*="player-container"]');
+  }
+  window.rutubeCommand=function(type,data){
+    data=data||{};
+    var frame=document.querySelector('iframe[src*="/play/embed/"]');
+    if(frame && frame.contentWindow){
+      frame.contentWindow.postMessage(JSON.stringify({type:type,data:data}),'*');
+      return;
+    }
+    var video=document.querySelector('video');
+    if(!video) return;
+    if(type==='player:pause') video.pause();
+    else if(type==='player:play') video.play();
+    else if(type==='player:relativelySeek'){
+      video.currentTime=Math.max(0,video.currentTime+(Number(data.time)||0));
+    }
+  };
   function isolatePlayer(){
-    var target = document.querySelector('iframe[src*="/play/embed/"]') ||
-                 document.querySelector('video') ||
-                 document.querySelector('[class*="player-container"]');
+    var target=findPlayer();
     if(!target) return;
-    var node = target;
-    for(var i=0; i<7 && node && node.parentElement; i++){
-      var parent = node.parentElement;
+    var node=target;
+    for(var i=0;i<7 && node && node.parentElement;i++){
+      var parent=node.parentElement;
       Array.from(parent.children).forEach(function(sibling){
-        if(sibling !== node) sibling.style.setProperty('display','none','important');
+        if(sibling!==node) sibling.style.setProperty('display','none','important');
       });
       node.style.setProperty('display','block','important');
       node.style.setProperty('width','100vw','important');
@@ -1005,7 +1023,7 @@ private fun rutubeWatchPageFullscreenScript(): String = """
       node.style.setProperty('max-height','none','important');
       node.style.setProperty('margin','0','important');
       node.style.setProperty('padding','0','important');
-      node = parent;
+      node=parent;
     }
     document.documentElement.style.cssText='width:100%;height:100%;margin:0;overflow:hidden;background:#000';
     document.body.style.cssText='width:100%;height:100%;margin:0;overflow:hidden;background:#000';
