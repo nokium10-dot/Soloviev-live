@@ -79,7 +79,7 @@ jobs:
           mkdir -p output
           cp "$RELEASE_APK" "output/RENTVLiveBox-v1.0.9.apk"
           cp "$DEBUG_APK" "output/RENTVLiveBox-v1.0.9-debug.apk"
-          sha256sum "output/RENTVLiveBox-v1.0.8.apk" | tee output/SHA256SUMS.txt
+          sha256sum "output/RENTVLiveBox-v1.0.9.apk" | tee output/SHA256SUMS.txt
 
       - name: Upload signed Release APK
         uses: actions/upload-artifact@v4
