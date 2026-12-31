@@ -9,11 +9,11 @@ android {
     compileSdkMinor = 2
 
     defaultConfig {
-        applicationId = "tv.soloviev.live"
+        applicationId = "tv.soloviev.live.box4"
         minSdk = 26
         targetSdk = 37
-        versionCode = 9
-        versionName = "1.6.0"
+        versionCode = 10
+        versionName = "1.7.0"
     }
 
     compileOptions {
