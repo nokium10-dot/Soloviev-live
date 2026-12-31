@@ -330,9 +330,11 @@ private fun RenTvScreen(
                                     if (window.__renCookieFixV2) return;
                                     window.__renCookieFixV2 = true;
 
-                                    function cleanText(node) {
-                                        return ((node && (node.innerText || node.textContent || node.value)) || '')
-                                            .replace(/\\s+/g, ' ').trim().toLowerCase();
+                                    function cleanText(value) {
+                                        var raw = typeof value === 'string'
+                                            ? value
+                                            : (value && (value.innerText || value.textContent || value.value)) || '';
+                                        return String(raw).replace(/\s+/g, ' ').trim().toLowerCase();
                                     }
 
                                     function acceptNotice() {
@@ -359,26 +361,35 @@ private fun RenTvScreen(
                                             }
                                         }
 
-                                        // Some site versions render the consent card as a fixed overlay.
-                                        // If its button text is not exposed, dismiss only the cookie notice layer.
-                                        var blocks = Array.from(document.querySelectorAll('body *')).filter(function(el) {
+                                        // Some TV WebView layouts put the notice inside a wrapper rather than on the fixed node.
+                                        // Walk up from text-bearing nodes and hide only the actual consent overlay.
+                                        var candidates = Array.from(document.querySelectorAll('body *')).filter(function(el) {
                                             if (!el || !el.getBoundingClientRect) return false;
                                             var text = cleanText(el);
-                                            if (text.indexOf('cookie') === -1 && text.indexOf('файлы cookie') === -1) return false;
-                                            var rect = el.getBoundingClientRect();
-                                            var style = getComputedStyle(el);
-                                            return rect.width > innerWidth * 0.45 && rect.height > 55 &&
-                                                (style.position === 'fixed' || style.position === 'absolute') &&
-                                                style.display !== 'none' && style.visibility !== 'hidden';
+                                            return text.indexOf('cookie') !== -1 ||
+                                                text.indexOf('файлы cookie') !== -1 ||
+                                                text.indexOf('cookie-файлы') !== -1;
                                         });
-                                        if (blocks.length) {
-                                            blocks.sort(function(a,b) {
-                                                return a.getBoundingClientRect().width - b.getBoundingClientRect().width;
-                                            });
-                                            var layer = blocks[0];
-                                            layer.style.setProperty('display', 'none', 'important');
-                                            layer.style.setProperty('visibility', 'hidden', 'important');
-                                            return true;
+                                        candidates.sort(function(a, b) {
+                                            return cleanText(a).length - cleanText(b).length;
+                                        });
+                                        for (var c = 0; c < candidates.length; c++) {
+                                            var layer = candidates[c];
+                                            for (var depth = 0; layer && layer !== document.body && depth < 8; depth++) {
+                                                var rect = layer.getBoundingClientRect();
+                                                var style = getComputedStyle(layer);
+                                                var z = parseInt(style.zIndex || '0', 10) || 0;
+                                                var overlayLike = style.position === 'fixed' ||
+                                                    style.position === 'absolute' ||
+                                                    style.position === 'sticky' || z > 20;
+                                                if (overlayLike && rect.width > innerWidth * 0.45 && rect.height > 55) {
+                                                    layer.style.setProperty('display', 'none', 'important');
+                                                    layer.style.setProperty('visibility', 'hidden', 'important');
+                                                    layer.style.setProperty('pointer-events', 'none', 'important');
+                                                    return true;
+                                                }
+                                                layer = layer.parentElement;
+                                            }
                                         }
                                         return false;
                                     }
