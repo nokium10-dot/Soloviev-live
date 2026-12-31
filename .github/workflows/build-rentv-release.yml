@@ -77,16 +77,16 @@ jobs:
           test -x "$APKSIGNER"
           "$APKSIGNER" verify --verbose "$RELEASE_APK"
           mkdir -p output
-          cp "$RELEASE_APK" "output/RENTVLiveBox-v1.6.0.apk"
-          cp "$DEBUG_APK" "output/RENTVLiveBox-v1.6.0-debug.apk"
-          sha256sum "output/RENTVLiveBox-v1.6.0.apk" | tee output/SHA256SUMS.txt
+          cp "$RELEASE_APK" "output/RENTVLiveBox-v1.7.0.apk"
+          cp "$DEBUG_APK" "output/RENTVLiveBox-v1.7.0-debug.apk"
+          sha256sum "output/RENTVLiveBox-v1.7.0.apk" | tee output/SHA256SUMS.txt
 
       - name: Upload signed Release APK
         uses: actions/upload-artifact@v4
         with:
-          name: RENTVLiveBox-release-v1.6.0
+          name: RENTVLiveBox-release-v1.7.0
           path: |
-            output/RENTVLiveBox-v1.6.0.apk
+            output/RENTVLiveBox-v1.7.0.apk
             output/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 30
@@ -94,8 +94,8 @@ jobs:
       - name: Upload Debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: RENTVLiveBox-debug-v1.6.0
-          path: output/RENTVLiveBox-v1.6.0-debug.apk
+          name: RENTVLiveBox-debug-v1.7.0
+          path: output/RENTVLiveBox-v1.7.0-debug.apk
           if-no-files-found: error
           retention-days: 7
 
@@ -103,25 +103,25 @@ jobs:
         if: github.event_name == 'push' && startsWith(github.event.head_commit.message, '[rentv-release]')
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: rentv-v1.6.0
-          name: REN TV Live Box 1.6.0
+          tag_name: rentv-v1.7.0
+          name: REN TV Live Box 1.7.0
           draft: false
           prerelease: false
           files: |
-            output/RENTVLiveBox-v1.6.0.apk
+            output/RENTVLiveBox-v1.7.0.apk
             output/SHA256SUMS.txt
           body: |
-            ## REN TV Live Box 1.6.0
+            ## REN TV Live Box 1.7.0
 
-            - Full-screen embedded LimeHD REN TV player only; site navigation and programme information are hidden.
-            - Minimal app controls only: center pause/resume and a quality selector in the upper corner.
-            - Uses the REN TV player from LimeHD's official REN TV channel page.
-            - The page is isolated to its video player; the LimeHD player provides pause and quality controls.
-            - The embedded LimeHD player remains responsible for audio and playback controls.
-            - Allows the LimeHD player frame and its media resources to load inside the WebView.
-            - Shows a retryable error instead of leaving a silent black screen if the LimeHD player cannot be found.
-            - Playback commands are queued until the RUTUBE iframe is ready; the pause button follows player:changeState rather than only flipping local UI state.
-            - Landscape playback; Mi Box remote: Up opens quality, Down toggles playback, OK confirms.
+            - Native full-screen Media3 / ExoPlayer. No WebView and no LimeHD/Federal website is shown.
+            - Own native controls: center pause/resume and an upper-corner quality selector populated from HLS video tracks.
+            - Resolves the REN TV HLS stream through LimeHD's stream API when the app starts.
+            - The video is rendered by Android Media3; pause and quality changes are handled inside the app.
+            - Audio playback is handled by Media3 with the LimeHD request headers.
+            - No WebView is used. Stream and segment requests carry the required LimeHD client headers; no proxy is configured.
+            - If LimeHD says the channel is unavailable for the current region/access level, the app shows that message instead of trying to bypass it.
+            - The pause button calls ExoPlayer directly; quality selection uses the stream's available HLS video tracks.
+            - Landscape playback; Mi Box remote: Up opens quality, Down toggles pause, OK confirms.
             - Separate application ID remains tv.rentv.live.box4.
 
 # Release build is intentionally triggered by the [rentv-release] commit message.
