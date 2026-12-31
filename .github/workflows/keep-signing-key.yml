@@ -1,0 +1,21 @@
+name: Keep app signing key cache active
+
+on:
+  schedule:
+    - cron: "15 6 */5 * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  keep-cache:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Restore persistent signing key
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: soloviev-live-app-signing-key-v1
+      - name: Verify the original signing key still exists
+        run: test -s "$HOME/.android/debug.keystore"
