@@ -1,12 +1,16 @@
 package tv.soloviev.live
 
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.graphics.Color as AndroidColor
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.webkit.CookieManager
+import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
@@ -96,8 +100,9 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.zIndex
 
 private const val RUTUBE_EMBED_URL = "https://rutube.ru/play/embed/c9b87c0b00cfff9b37f95b9c8e4eed42?autoplay=true&autostartmute=false&skinColor=b8a7ff&q=360"
-private const val RUTUBE_LIVE_URL = "https://rutube.ru/play/embed/c9b87c0b00cfff9b37f95b9c8e4eed42?autoplay=true&autostartmute=false&skinColor=b8a7ff&q=360"
+private const val RUTUBE_WATCH_URL = "https://rutube.ru/live/video/c9b87c0b00cfff9b37f95b9c8e4eed42/"
 private const val VK_ARCHIVE_URL = "https://live.vkvideo.ru/solovievlive/records"
+private const val DESKTOP_USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 
 private val Bg = Color(0xFF10101B)
 private val SurfaceGlass = Color(0xFF1B1B2A)
@@ -115,6 +120,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         window.statusBarColor = AndroidColor.BLACK
         window.navigationBarColor = AndroidColor.BLACK
@@ -322,7 +328,20 @@ private fun LiveScreen(
     var controlsVisible by rememberSaveable { mutableStateOf(false) }
     var controlsTimer by remember { mutableIntStateOf(0) }
     var playing by remember { mutableStateOf(true) }
+    var embedReady by remember { mutableStateOf(false) }
+    var useWatchPageFallback by remember { mutableStateOf(false) }
 
+    LaunchedEffect(reloadToken) {
+        embedReady = false
+        useWatchPageFallback = false
+        controlsVisible = false
+    }
+    LaunchedEffect(reloadToken, embedReady, useWatchPageFallback) {
+        if (!embedReady && !useWatchPageFallback) {
+            kotlinx.coroutines.delay(16000)
+            if (!embedReady) useWatchPageFallback = true
+        }
+    }
     LaunchedEffect(controlsVisible, controlsTimer) {
         if (controlsVisible) {
             kotlinx.coroutines.delay(4200)
@@ -332,14 +351,18 @@ private fun LiveScreen(
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         PlayerCard(
-            url = RUTUBE_EMBED_URL,
+            url = if (useWatchPageFallback) RUTUBE_WATCH_URL else RUTUBE_EMBED_URL,
             reloadToken = reloadToken,
             onWebViewCreated = onWebViewCreated,
             onPlayerTouch = {
                 controlsVisible = true
                 controlsTimer++
             },
-            modifier = Modifier.fillMaxSize()
+            modifier = Modifier.fillMaxSize(),
+            isRutubeEmbed = !useWatchPageFallback,
+            isRutubeWatchPage = useWatchPageFallback,
+            embedReady = embedReady,
+            onRutubeReady = { embedReady = true }
         )
 
         AnimatedVisibility(
@@ -350,20 +373,20 @@ private fun LiveScreen(
         ) {
             Box(Modifier.fillMaxSize()) {
                 Box(
-                    Modifier.fillMaxWidth().height(104.dp).align(Alignment.TopCenter)
-                        .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.72f), Color.Black.copy(alpha = 0.18f), Color.Transparent)))
+                    Modifier.fillMaxWidth().height(116.dp).align(Alignment.TopCenter)
+                        .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.78f), Color.Black.copy(alpha = 0.22f), Color.Transparent)))
                 )
                 Box(
-                    Modifier.fillMaxWidth().height(124.dp).align(Alignment.BottomCenter)
-                        .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.22f), Color.Black.copy(alpha = 0.78f))))
+                    Modifier.fillMaxWidth().height(145.dp).align(Alignment.BottomCenter)
+                        .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.30f), Color.Black.copy(alpha = 0.82f))))
                 )
                 Row(
-                    Modifier.fillMaxWidth().align(Alignment.TopCenter).padding(horizontal = 18.dp, vertical = 13.dp),
+                    Modifier.fillMaxWidth().align(Alignment.TopCenter).padding(horizontal = 24.dp, vertical = 17.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(Modifier.weight(1f)) {
-                        Text("СОЛОВЬЁВ LIVE", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 14.sp, letterSpacing = 1.sp)
-                        Text("Прямой эфир", color = Color.White.copy(alpha = 0.7f), fontSize = 10.sp)
+                        Text("СОЛОВЬЁВ LIVE", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, letterSpacing = 1.25.sp)
+                        Text("КРУГЛОСУТОЧНЫЙ ЭФИР", color = Color.White.copy(alpha = 0.66f), fontSize = 9.sp, letterSpacing = 1.8.sp)
                     }
                     IconOnlyControl(
                         icon = Icons.Default.Refresh,
@@ -371,11 +394,13 @@ private fun LiveScreen(
                         accent = Violet,
                         compact = true,
                         onClick = {
+                            embedReady = false
+                            useWatchPageFallback = false
                             onReload()
                             controlsTimer++
                         }
                     )
-                    Spacer(Modifier.size(9.dp))
+                    Spacer(Modifier.size(12.dp))
                     IconOnlyControl(
                         icon = Icons.Default.Archive,
                         description = "Архив трансляций",
@@ -383,7 +408,7 @@ private fun LiveScreen(
                         compact = true,
                         onClick = { onTabSelected(AppTab.ARCHIVE) }
                     )
-                    Spacer(Modifier.size(9.dp))
+                    Spacer(Modifier.size(12.dp))
                     IconOnlyControl(
                         icon = Icons.Default.Settings,
                         description = "Настройки",
@@ -394,7 +419,7 @@ private fun LiveScreen(
                 }
 
                 Row(
-                    Modifier.align(Alignment.BottomCenter).padding(bottom = 26.dp),
+                    Modifier.align(Alignment.BottomCenter).padding(bottom = 30.dp),
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -407,7 +432,7 @@ private fun LiveScreen(
                             controlsTimer++
                         }
                     )
-                    Spacer(Modifier.size(24.dp))
+                    Spacer(Modifier.size(28.dp))
                     IconOnlyControl(
                         icon = if (playing) Icons.Default.Pause else Icons.Default.PlayArrow,
                         description = if (playing) "Пауза" else "Продолжить",
@@ -420,7 +445,7 @@ private fun LiveScreen(
                             controlsTimer++
                         }
                     )
-                    Spacer(Modifier.size(24.dp))
+                    Spacer(Modifier.size(28.dp))
                     IconOnlyControl(
                         icon = Icons.Default.Forward10,
                         description = "Вперёд на 10 секунд",
@@ -442,9 +467,14 @@ private fun PlayerCard(
     reloadToken: Int,
     onWebViewCreated: (WebView) -> Unit,
     onPlayerTouch: () -> Unit = {},
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isRutubeEmbed: Boolean = true,
+    isRutubeWatchPage: Boolean = false,
+    embedReady: Boolean = false,
+    onRutubeReady: () -> Unit = {}
 ) {
     var pageState by remember(url, reloadToken) { mutableStateOf(BrowserState.LOADING) }
+    val waitingForEmbed = isRutubeEmbed && !embedReady
     Box(modifier.background(Color.Black)) {
         BrowserSurface(
             url = url,
@@ -453,24 +483,29 @@ private fun PlayerCard(
             onState = { pageState = it },
             onWebViewCreated = onWebViewCreated,
             onPlayerTouch = onPlayerTouch,
-            isRutubeEmbed = true
+            isRutubeEmbed = isRutubeEmbed,
+            isRutubeWatchPage = isRutubeWatchPage,
+            onRutubeReady = onRutubeReady
         )
-        if (pageState == BrowserState.LOADING) {
+        if (pageState == BrowserState.LOADING || waitingForEmbed) {
             Box(
-                Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)),
+                Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.42f)),
                 contentAlignment = Alignment.Center
             ) {
-                CircularProgressIndicator(color = Violet, strokeWidth = 2.5.dp, modifier = Modifier.size(31.dp))
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    CircularProgressIndicator(color = Violet, strokeWidth = 2.5.dp, modifier = Modifier.size(34.dp))
+                    Text("Подключаем эфир…", color = Color.White.copy(alpha = 0.82f), fontSize = 11.sp, letterSpacing = 0.5.sp)
+                }
             }
         } else if (pageState == BrowserState.ERROR) {
             Box(
                 Modifier.fillMaxSize().background(Color(0xEE10101B)).clickable(onClick = onPlayerTouch),
                 contentAlignment = Alignment.Center
             ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Icon(Icons.Default.Info, contentDescription = null, tint = Pink, modifier = Modifier.size(30.dp))
                     Text("Не удалось загрузить эфир", color = MainText, fontWeight = FontWeight.Bold)
-                    Text("Коснись экрана, чтобы показать управление", color = Muted, fontSize = 11.sp)
+                    Text("Коснись экрана для управления", color = Muted, fontSize = 11.sp)
                 }
             }
         }
@@ -551,21 +586,24 @@ private fun ArchiveScreen(
     onWebViewCreated: (WebView) -> Unit,
     onOpenExternal: (String) -> Unit
 ) {
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(11.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             Column(Modifier.weight(1f)) {
-                Text("Архив эфиров", color = MainText, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                Text("Записи трансляций канала", color = Muted, fontSize = 11.sp)
+                Text("АРХИВ ЭФИРОВ", color = MainText, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.2.sp)
+                Text("Записи программ и трансляций · СОЛОВЬЁВ LIVE", color = Muted, fontSize = 10.sp, letterSpacing = 0.3.sp)
             }
             GlassIconButton(
                 icon = Icons.Default.Refresh,
                 description = "Обновить архив",
                 onClick = onReload
             )
-            Spacer(Modifier.size(8.dp))
+            Spacer(Modifier.size(10.dp))
             GlassIconButton(
                 icon = Icons.Default.OpenInNew,
-                description = "Открыть архив снаружи",
+                description = "Открыть архив в браузере",
                 onClick = { onOpenExternal(VK_ARCHIVE_URL) }
             )
         }
@@ -573,12 +611,12 @@ private fun ArchiveScreen(
             Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(25.dp))
-                .background(Color(0xFF11121B))
+                .clip(RoundedCornerShape(24.dp))
+                .background(Color(0xFF0D0E17))
                 .border(
                     1.dp,
-                    Brush.linearGradient(listOf(Color.White.copy(alpha = 0.27f), Violet.copy(alpha = 0.2f), Mint.copy(alpha = 0.14f))),
-                    RoundedCornerShape(25.dp)
+                    Brush.linearGradient(listOf(Color.White.copy(alpha = 0.30f), Violet.copy(alpha = 0.22f), Mint.copy(alpha = 0.16f))),
+                    RoundedCornerShape(24.dp)
                 )
         ) {
             var pageState by remember(reloadToken) { mutableStateOf(BrowserState.LOADING) }
@@ -587,21 +625,32 @@ private fun ArchiveScreen(
                 reloadToken = reloadToken,
                 modifier = Modifier.fillMaxSize(),
                 onState = { pageState = it },
-                onWebViewCreated = onWebViewCreated
+                onWebViewCreated = onWebViewCreated,
+                desktopMode = true,
+                archiveMode = true
             )
             if (pageState == BrowserState.LOADING) {
-                Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.28f)), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = Violet, strokeWidth = 2.5.dp)
+                Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.22f)), contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        CircularProgressIndicator(color = Violet, strokeWidth = 2.5.dp)
+                        Text("Загружаем записи…", color = Muted, fontSize = 11.sp)
+                    }
                 }
             } else if (pageState == BrowserState.ERROR) {
                 Column(
-                    Modifier.align(Alignment.Center).padding(20.dp),
+                    Modifier.align(Alignment.Center).padding(24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    verticalArrangement = Arrangement.spacedBy(9.dp)
                 ) {
                     Icon(Icons.Default.Info, null, tint = Pink, modifier = Modifier.size(30.dp))
-                    Text("Архив сейчас недоступен", color = MainText, fontWeight = FontWeight.Bold)
-                    Text("Попробуй обновить страницу или открыть её отдельно.", color = Muted, fontSize = 11.sp)
+                    Text("Архив временно недоступен", color = MainText, fontWeight = FontWeight.Bold)
+                    Text("Проверь соединение и нажми обновить.", color = Muted, fontSize = 11.sp)
+                    GlassActionButton(
+                        text = "Открыть веб-архив",
+                        icon = Icons.Default.OpenInNew,
+                        accent = Mint,
+                        onClick = { onOpenExternal(VK_ARCHIVE_URL) }
+                    )
                 }
             }
         }
@@ -692,6 +741,13 @@ private fun SettingToggle(
     }
 }
 
+private class RutubeJavascriptBridge(private val onReady: () -> Unit) {
+    @JavascriptInterface
+    fun onPlayerReady() {
+        Handler(Looper.getMainLooper()).post { onReady() }
+    }
+}
+
 @Composable
 private fun BrowserSurface(
     url: String,
@@ -700,9 +756,12 @@ private fun BrowserSurface(
     onState: (BrowserState) -> Unit,
     onWebViewCreated: (WebView) -> Unit,
     onPlayerTouch: () -> Unit = {},
-    isRutubeEmbed: Boolean = false
+    onRutubeReady: () -> Unit = {},
+    isRutubeEmbed: Boolean = false,
+    isRutubeWatchPage: Boolean = false,
+    desktopMode: Boolean = false,
+    archiveMode: Boolean = false
 ) {
-    val context = LocalContext.current
     AndroidView(
         modifier = modifier,
         factory = { ctx ->
@@ -710,26 +769,43 @@ private fun BrowserSurface(
                 setBackgroundColor(AndroidColor.BLACK)
                 settings.javaScriptEnabled = true
                 settings.domStorageEnabled = true
+                settings.databaseEnabled = true
                 settings.mediaPlaybackRequiresUserGesture = false
                 settings.loadsImagesAutomatically = true
                 settings.cacheMode = WebSettings.LOAD_DEFAULT
-                settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
                 settings.javaScriptCanOpenWindowsAutomatically = false
                 settings.setSupportMultipleWindows(false)
                 settings.allowFileAccess = false
                 settings.allowContentAccess = true
+                settings.useWideViewPort = desktopMode
+                settings.loadWithOverviewMode = desktopMode
+                settings.builtInZoomControls = false
+                settings.displayZoomControls = false
+                if (desktopMode) settings.userAgentString = DESKTOP_USER_AGENT
+
                 webChromeClient = WebChromeClient()
                 setOnTouchListener { _, event ->
                     if (event.action == android.view.MotionEvent.ACTION_UP) onPlayerTouch()
                     false
                 }
+                if (isRutubeEmbed) {
+                    addJavascriptInterface(RutubeJavascriptBridge(onRutubeReady), "NativeRutube")
+                }
                 webViewClient = object : WebViewClient() {
+                    override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+                        val scheme = request?.url?.scheme?.lowercase().orEmpty()
+                        return scheme != "http" && scheme != "https"
+                    }
+
                     override fun onPageStarted(view: WebView?, pageUrl: String?, favicon: android.graphics.Bitmap?) {
                         onState(BrowserState.LOADING)
                     }
 
                     override fun onPageFinished(view: WebView?, pageUrl: String?) {
                         onState(BrowserState.READY)
+                        if (archiveMode) view?.evaluateJavascript(archivePagePatchScript(), null)
+                        if (isRutubeWatchPage) view?.evaluateJavascript(rutubeWatchPageFullscreenScript(), null)
                     }
 
                     override fun onReceivedError(
@@ -861,6 +937,7 @@ private fun rutubeEmbedHtml(): String = """
 <html>
 <head>
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="referrer" content="strict-origin-when-cross-origin">
 <style>
 html,body{margin:0;padding:0;width:100%;height:100%;background:#000;overflow:hidden}
 iframe{position:absolute;inset:0;width:100%;height:100%;border:0;background:#000}
@@ -869,7 +946,10 @@ iframe{position:absolute;inset:0;width:100%;height:100%;border:0;background:#000
 <body>
 <iframe id="rutube-frame"
  src="$RUTUBE_EMBED_URL"
+ width="100%" height="100%"
  allow="autoplay; clipboard-write; encrypted-media; picture-in-picture; fullscreen"
+ referrerpolicy="strict-origin-when-cross-origin"
+ frameborder="0"
  allowfullscreen webkitallowfullscreen mozallowfullscreen></iframe>
 <script>
 (function(){
@@ -878,7 +958,7 @@ iframe{position:absolute;inset:0;width:100%;height:100%;border:0;background:#000
   var pending=[];
   function deliver(message){
     if(!frame || !frame.contentWindow) return;
-    frame.contentWindow.postMessage(JSON.stringify(message),'https://rutube.ru');
+    frame.contentWindow.postMessage(JSON.stringify(message),'*');
   }
   window.rutubeCommand=function(type,data){
     var message={type:type,data:data||{}};
@@ -886,13 +966,16 @@ iframe{position:absolute;inset:0;width:100%;height:100%;border:0;background:#000
     deliver(message);
   };
   window.addEventListener('message',function(event){
-    if(event.origin!=='https://rutube.ru' || event.source!==frame.contentWindow) return;
+    if(event.source!==frame.contentWindow) return;
     var message=event.data;
     if(typeof message==='string'){
       try{message=JSON.parse(message);}catch(e){return;}
     }
-    if(message && message.type==='player:ready'){
+    if(!message || !message.type) return;
+    if(message.type==='player:ready'){
       ready=true;
+      try{window.NativeRutube.onPlayerReady();}catch(e){}
+      deliver({type:'player:play',data:{}});
       while(pending.length) deliver(pending.shift());
     }
   });
@@ -901,6 +984,69 @@ iframe{position:absolute;inset:0;width:100%;height:100%;border:0;background:#000
 </body>
 </html>
 """.trimIndent()
+
+private fun rutubeWatchPageFullscreenScript(): String = """
+(function(){
+  function isolatePlayer(){
+    var target = document.querySelector('iframe[src*="/play/embed/"]') ||
+                 document.querySelector('video') ||
+                 document.querySelector('[class*="player-container"]');
+    if(!target) return;
+    var node = target;
+    for(var i=0; i<7 && node && node.parentElement; i++){
+      var parent = node.parentElement;
+      Array.from(parent.children).forEach(function(sibling){
+        if(sibling !== node) sibling.style.setProperty('display','none','important');
+      });
+      node.style.setProperty('display','block','important');
+      node.style.setProperty('width','100vw','important');
+      node.style.setProperty('height','100vh','important');
+      node.style.setProperty('max-width','none','important');
+      node.style.setProperty('max-height','none','important');
+      node.style.setProperty('margin','0','important');
+      node.style.setProperty('padding','0','important');
+      node = parent;
+    }
+    document.documentElement.style.cssText='width:100%;height:100%;margin:0;overflow:hidden;background:#000';
+    document.body.style.cssText='width:100%;height:100%;margin:0;overflow:hidden;background:#000';
+  }
+  isolatePlayer();
+  new MutationObserver(isolatePlayer).observe(document.documentElement,{childList:true,subtree:true});
+  setTimeout(isolatePlayer,1200);
+  setTimeout(isolatePlayer,3500);
+})();
+""".trimIndent()
+
+private fun archivePagePatchScript(): String = """
+(function(){
+  var blocked = /скачать\s+(vk\s*)?видео|установить\s+приложение|открыть\s+в\s+приложении|download\s+(the\s+)?app/i;
+  function clean(){
+    document.querySelectorAll('a,button,[role="button"],[role="dialog"]').forEach(function(el){
+      var text=(el.innerText||el.getAttribute('aria-label')||'').trim();
+      if(text && blocked.test(text)){
+        var node=el;
+        for(var i=0;i<3 && node.parentElement && node.parentElement!==document.body;i++){
+          var pos=getComputedStyle(node).position;
+          var z=parseInt(getComputedStyle(node).zIndex||'0',10);
+          if(pos==='fixed' || z>20) break;
+          node=node.parentElement;
+        }
+        node.style.setProperty('display','none','important');
+      }
+    });
+    document.querySelectorAll('a[href^="vk://"],a[href^="intent://"],a[href^="market://"],a[href^="android-app://"]').forEach(function(el){
+      el.removeAttribute('href');
+    });
+    document.documentElement.style.setProperty('background','#0d0e17');
+  }
+  clean();
+  new MutationObserver(clean).observe(document.documentElement,{childList:true,subtree:true});
+  setTimeout(clean,1000);
+  setTimeout(clean,3000);
+})();
+""".trimIndent()
+
+
 
 @Composable
 private fun LiquidNavigationBar(
