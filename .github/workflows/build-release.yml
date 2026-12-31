@@ -75,16 +75,16 @@ jobs:
           test -x "$APKSIGNER"
           "$APKSIGNER" verify --verbose "$RELEASE_APK"
           mkdir -p output
-          cp "$RELEASE_APK" "output/SolovievLiveTV-v1.4.0.apk"
-          cp "$DEBUG_APK" "output/SolovievLiveTV-v1.4.0-debug.apk"
-          sha256sum "output/SolovievLiveTV-v1.4.0.apk" | tee output/SHA256SUMS.txt
+          cp "$RELEASE_APK" "output/SolovievLiveTV-v1.5.0.apk"
+          cp "$DEBUG_APK" "output/SolovievLiveTV-v1.5.0-debug.apk"
+          sha256sum "output/SolovievLiveTV-v1.5.0.apk" | tee output/SHA256SUMS.txt
 
       - name: Upload signed Release APK
         uses: actions/upload-artifact@v4
         with:
-          name: SolovievLiveTV-release-v1.4.0
+          name: SolovievLiveTV-release-v1.5.0
           path: |
-            output/SolovievLiveTV-v1.4.0.apk
+            output/SolovievLiveTV-v1.5.0.apk
             output/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 30
@@ -92,8 +92,8 @@ jobs:
       - name: Upload Debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: SolovievLiveTV-debug-v1.4.0
-          path: output/SolovievLiveTV-v1.4.0-debug.apk
+          name: SolovievLiveTV-debug-v1.5.0
+          path: output/SolovievLiveTV-v1.5.0-debug.apk
           if-no-files-found: error
           retention-days: 7
 
@@ -101,19 +101,21 @@ jobs:
         if: github.event_name == 'push' && startsWith(github.event.head_commit.message, '[release]')
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.4.0
-          name: Soloviev Live TV 1.4.0
+          tag_name: v1.5.0
+          name: Soloviev Live TV 1.5.0
           draft: false
           prerelease: false
           files: |
-            output/SolovievLiveTV-v1.4.0.apk
+            output/SolovievLiveTV-v1.5.0.apk
             output/SHA256SUMS.txt
           body: |
-            ## Soloviev Live TV 1.4.0
+            ## Soloviev Live TV 1.5.0
 
             - Uses the RUTUBE live video ID referenced by the original player and resolves its live HLS manifest through RUTUBE play options.
             - Adds automatic quality selection and manual resolution choices from available HLS tracks.
             - Tap the screen to show pause/play and quality controls; controls hide after 5 seconds without interaction.
             - Falls back to the official RUTUBE live page if a direct HLS stream cannot be obtained.
+            - Adds Android TV remote support for D-pad, Enter/OK, Media Play/Pause, Play, Pause, Rewind, Fast Forward and Menu/Settings.
+            - Enlarges the semi-transparent central pause/play button and adds a visible focus ring for TV navigation.
             - Forces landscape, full-screen playback and keeps the display awake.
             - Keeps the existing tv.soloviev.live application ID and signing identity for updates over earlier builds.
