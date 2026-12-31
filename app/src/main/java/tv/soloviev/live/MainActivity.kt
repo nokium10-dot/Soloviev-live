@@ -236,7 +236,7 @@ private fun LiveScreen(
             KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
             KeyEvent.KEYCODE_BUTTON_A,
             KeyEvent.KEYCODE_SPACE -> {
-                val playing = if (useEmbedFallback) fallbackPaused else player.isPlaying
+                val playing = if (useEmbedFallback) !fallbackPaused else player.isPlaying
                 setPlayback(!playing)
                 true
             }
@@ -408,14 +408,6 @@ private fun LiveScreen(
                     detectTapGestures { revealControls() }
                 }
         )
-
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .pointerInput(Unit) {
-                        detectTapGestures { revealControls() }
-                    }
-            )
 
             AnimatedVisibility(
                 visible = controlsVisible,
