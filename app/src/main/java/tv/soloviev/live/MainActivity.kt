@@ -121,7 +121,7 @@ class MainActivity : ComponentActivity() {
                 PlayerApp(
                     onWebViewCreated = { activeWebView = it },
                     onRutubeCommand = { type, seconds ->
-                        val data = if (type == "player:relativelySeek") "{\\\"time\\\":$seconds}" else "{}"
+                        val data = if (type == "player:relativelySeek") "{\"time\":$seconds}" else "{}"
                         activeWebView?.evaluateJavascript("window.rutubeCommand && window.rutubeCommand('$type',$data);", null)
                     },
                     onKeepScreenOnChanged = { enabled ->
