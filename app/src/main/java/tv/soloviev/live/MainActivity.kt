@@ -288,7 +288,6 @@ private fun LiveScreen(
                 } else {
                     revealControls()
                     qualityMenuExpanded = true
-                    qualityFocusRequester.requestFocus()
                     true
                 }
             }
@@ -298,7 +297,7 @@ private fun LiveScreen(
                     false
                 } else {
                     revealControls()
-                    pauseFocusRequester.requestFocus()
+                    qualityMenuExpanded = false
                     true
                 }
             }
@@ -311,7 +310,7 @@ private fun LiveScreen(
                     if (!useEmbedFallback && player.isCurrentMediaItemSeekable) {
                         player.seekBack()
                     } else {
-                        qualityFocusRequester.requestFocus()
+                        qualityMenuExpanded = true
                     }
                     true
                 }
@@ -325,7 +324,7 @@ private fun LiveScreen(
                     if (!useEmbedFallback && player.isCurrentMediaItemSeekable) {
                         player.seekForward()
                     } else {
-                        pauseFocusRequester.requestFocus()
+                        qualityMenuExpanded = false
                     }
                     true
                 }
@@ -335,7 +334,6 @@ private fun LiveScreen(
             KeyEvent.KEYCODE_SETTINGS -> {
                 revealControls()
                 qualityMenuExpanded = true
-                qualityFocusRequester.requestFocus()
                 true
             }
 
@@ -347,10 +345,11 @@ private fun LiveScreen(
         rootFocusRequester.requestFocus()
     }
 
-    LaunchedEffect(controlsVisible) {
+    LaunchedEffect(controlsVisible, qualityMenuExpanded) {
         if (controlsVisible) {
-            delay(80)
-            pauseFocusRequester.requestFocus()
+            delay(100)
+            if (qualityMenuExpanded) qualityFocusRequester.requestFocus()
+            else pauseFocusRequester.requestFocus()
         } else {
             rootFocusRequester.requestFocus()
         }
