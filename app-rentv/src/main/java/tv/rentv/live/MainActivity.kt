@@ -62,7 +62,7 @@ import androidx.media3.common.TrackGroup
 import androidx.media3.common.Tracks
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.DefaultTrackSelector
+import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
@@ -237,6 +237,7 @@ private fun RenTvPlayerScreen() {
     var qualityMenuExpanded by remember { mutableStateOf(false) }
     var selectedQuality by remember { mutableStateOf("Авто") }
     var interactionToken by remember { mutableIntStateOf(0) }
+    var retryCounter by remember { mutableIntStateOf(0) }
 
     val qualityOptions = remember(currentTracks) {
         val manual = mutableListOf<QualityOption>()
@@ -294,7 +295,7 @@ private fun RenTvPlayerScreen() {
         revealControls()
     }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(retryCounter) {
         runCatching { focusRequester.requestFocus() }
         loading = true
         try {
@@ -356,10 +357,6 @@ private fun RenTvPlayerScreen() {
 
                 override fun onTracksChanged(tracks: Tracks) {
                     currentTracks = tracks
-                    if (selectedQuality != "Авто" &&
-                        qualityOptions.none { it.label == selectedQuality }) {
-                        selectedQuality = "Авто"
-                    }
                 }
 
                 override fun onPlayerError(error: PlaybackException) {
@@ -610,14 +607,14 @@ private fun RenTvPlayerScreen() {
                 )
                 Surface(
                     onClick = {
-                        exoPlayer?.release()
                         exoPlayer = null
                         trackSelector = null
                         currentTracks = null
+                        selectedQuality = "Авто"
                         playerError = null
                         loading = true
-                        // Recreate resolver/player on the same screen.
                         controlsVisible = true
+                        retryCounter++
                     },
                     color = Color(0xFFFF5A00),
                     shape = RoundedCornerShape(9.dp)
