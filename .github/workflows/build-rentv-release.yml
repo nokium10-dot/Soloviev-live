@@ -86,7 +86,7 @@ jobs:
         with:
           name: RENTVLiveBox-release-v1.0.9
           path: |
-            output/RENTVLiveBox-v1.0.8.apk
+            output/RENTVLiveBox-v1.0.9.apk
             output/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 30
@@ -95,7 +95,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: RENTVLiveBox-debug-v1.0.9
-          path: output/RENTVLiveBox-v1.0.8-debug.apk
+          path: output/RENTVLiveBox-v1.0.9-debug.apk
           if-no-files-found: error
           retention-days: 7
 
@@ -108,10 +108,10 @@ jobs:
           draft: false
           prerelease: false
           files: |
-            output/RENTVLiveBox-v1.0.8.apk
+            output/RENTVLiveBox-v1.0.9.apk
             output/SHA256SUMS.txt
           body: |
-            ## REN TV Live Box 1.0.8
+            ## REN TV Live Box 1.0.9
 
             - Opens the official REN TV stream from the verified REN TV channel on RUTUBE through RUTUBE's embeddable player directly inside the app; the REN TV website is not loaded.
             - RUTUBE stream entry: https://rutube.ru/live/video/54395b96ad1a7b49966f46a6eee370a4/
