@@ -196,6 +196,7 @@ private fun LiveScreen(
     var fallbackPaused by remember { mutableStateOf(false) }
     var pauseButtonFocused by remember { mutableStateOf(false) }
     var qualityButtonFocused by remember { mutableStateOf(false) }
+    var preferQualityFocus by remember { mutableStateOf(false) }
     val rootFocusRequester = remember { FocusRequester() }
     val pauseFocusRequester = remember { FocusRequester() }
     val qualityFocusRequester = remember { FocusRequester() }
@@ -288,6 +289,7 @@ private fun LiveScreen(
                 } else {
                     revealControls()
                     qualityMenuExpanded = true
+                    preferQualityFocus = true
                     true
                 }
             }
@@ -298,6 +300,7 @@ private fun LiveScreen(
                 } else {
                     revealControls()
                     qualityMenuExpanded = false
+                    preferQualityFocus = false
                     true
                 }
             }
@@ -311,6 +314,7 @@ private fun LiveScreen(
                         player.seekBack()
                     } else {
                         qualityMenuExpanded = true
+                        preferQualityFocus = true
                     }
                     true
                 }
@@ -325,6 +329,7 @@ private fun LiveScreen(
                         player.seekForward()
                     } else {
                         qualityMenuExpanded = false
+                        preferQualityFocus = false
                     }
                     true
                 }
@@ -334,6 +339,7 @@ private fun LiveScreen(
             KeyEvent.KEYCODE_SETTINGS -> {
                 revealControls()
                 qualityMenuExpanded = true
+                preferQualityFocus = true
                 true
             }
 
@@ -345,10 +351,10 @@ private fun LiveScreen(
         rootFocusRequester.requestFocus()
     }
 
-    LaunchedEffect(controlsVisible, qualityMenuExpanded) {
+    LaunchedEffect(controlsVisible, qualityMenuExpanded, preferQualityFocus, interactionToken) {
         if (controlsVisible) {
             delay(100)
-            if (qualityMenuExpanded) qualityFocusRequester.requestFocus()
+            if (qualityMenuExpanded || preferQualityFocus) qualityFocusRequester.requestFocus()
             else pauseFocusRequester.requestFocus()
         } else {
             rootFocusRequester.requestFocus()
