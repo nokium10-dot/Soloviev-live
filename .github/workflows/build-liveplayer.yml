@@ -1,4 +1,4 @@
-name: Build Live Player APK
+name: Build Zvezda Live APK
 
 on:
   push:
@@ -10,35 +10,118 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
-  group: liveplayer-android-build
+  group: zvezda-android-build
   cancel-in-progress: true
 
 jobs:
   build:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
-      - uses: android-actions/setup-android@v3
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
         with:
           packages: platform-tools
-      - name: Install Android SDK
+
+      - name: Install Android API 37.2
         run: sdkmanager "platforms;android-37.2" "build-tools;36.0.0"
-      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "9.6.0"
-      - name: Build APK
-        run: gradle --no-daemon :app-liveplayer:assembleDebug --stacktrace
-      - name: Upload APK
+
+      - name: Restore persistent APK signing key
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: soloviev-live-zvezda-signing-key-v1
+
+      - name: Prepare stable signing key
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/.android"
+          if [ ! -s "$HOME/.android/debug.keystore" ]; then
+            keytool -genkeypair -v -keystore "$HOME/.android/debug.keystore" \
+              -storepass android -alias androiddebugkey -keypass android \
+              -dname "CN=Звезда Live,O=Звезда Live,C=US" \
+              -keyalg RSA -keysize 2048 -validity 10000
+          fi
+          keytool -list -keystore "$HOME/.android/debug.keystore" \
+            -storepass android -alias androiddebugkey >/dev/null
+
+      - name: Build debug and signed release APKs
+        run: gradle --no-daemon :app-liveplayer:assembleDebug :app-liveplayer:assembleRelease --stacktrace
+
+      - name: Verify and prepare APKs
+        shell: bash
+        run: |
+          set -euo pipefail
+          DEBUG_APK="app-liveplayer/build/outputs/apk/debug/app-liveplayer-debug.apk"
+          RELEASE_APK="app-liveplayer/build/outputs/apk/release/app-liveplayer-release.apk"
+          test -s "$DEBUG_APK"
+          test -s "$RELEASE_APK"
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
+          test -x "$APKSIGNER"
+          "$APKSIGNER" verify --verbose "$RELEASE_APK"
+          mkdir -p output
+          cp "$RELEASE_APK" "output/ZvezdaLive-v1.0.0.apk"
+          cp "$DEBUG_APK" "output/ZvezdaLive-v1.0.0-debug.apk"
+          sha256sum "output/ZvezdaLive-v1.0.0.apk" | tee output/SHA256SUMS.txt
+
+      - name: Upload signed Release APK
         uses: actions/upload-artifact@v4
         with:
-          name: LivePlayer-debug
-          path: app-liveplayer/build/outputs/apk/debug/app-liveplayer-debug.apk
+          name: ZvezdaLive-release-v1.0.0
+          path: |
+            output/ZvezdaLive-v1.0.0.apk
+            output/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 30
+
+      - name: Upload Debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: ZvezdaLive-debug-v1.0.0
+          path: output/ZvezdaLive-v1.0.0-debug.apk
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Publish GitHub Release
+        if: github.event_name == 'push' && startsWith(github.event.head_commit.message, '[zvezda-release]')
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: zvezda-v1.0.0
+          name: Звезда Live 1.7.0
+          draft: false
+          prerelease: false
+          files: |
+            output/ZvezdaLive-v1.0.0.apk
+            output/SHA256SUMS.txt
+          body: |
+            ## Звезда Live 1.7.0
+
+            - Native full-screen Media3 / ExoPlayer. No WebView and no LimeHD/Federal website is shown.
+            - Own native controls: center pause/resume and an upper-corner quality selector populated from HLS video tracks.
+            - Resolves the Звезда HLS stream through LimeHD's stream API when the app starts.
+            - The video is rendered by Android Media3; pause and quality changes are handled inside the app.
+            - Audio playback is handled by Media3 with the LimeHD request headers.
+            - No WebView is used. Stream and segment requests carry the required LimeHD client headers; no proxy is configured.
+            - If LimeHD says the channel is unavailable for the current region/access level, the app shows that message instead of trying to bypass it.
+            - The pause button calls ExoPlayer directly; quality selection uses the stream's available HLS video tracks.
+            - Landscape playback; Mi Box remote: Up opens quality, Down toggles pause, OK confirms.
+            - Separate application ID remains tv.soloviev.liveplayer.
+
+# Release build is intentionally triggered by the [zvezda-release] commit message.
