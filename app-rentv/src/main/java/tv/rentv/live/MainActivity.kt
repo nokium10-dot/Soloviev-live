@@ -271,6 +271,7 @@ private fun RenTvPlayerScreen() {
                             view: WebView,
                             request: WebResourceRequest
                         ): Boolean {
+                            if (!request.isForMainFrame) return false
                             val host = request.url.host.orEmpty().lowercase()
                             return !(host == "limehd.tv" || host.endsWith(".limehd.tv"))
                         }
