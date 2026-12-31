@@ -121,3 +121,5 @@ jobs:
             - Playback commands are queued until the RUTUBE iframe is ready; the pause button follows player:changeState rather than only flipping local UI state.
             - Landscape playback; Mi Box remote: Up opens quality, Down toggles playback, OK confirms.
             - Separate application ID remains tv.rentv.live.box4.
+
+# Release build is intentionally triggered by the [rentv-release] commit message.
