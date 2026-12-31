@@ -57,6 +57,10 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.OpenInNew
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Replay10
+import androidx.compose.material.icons.filled.Forward10
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Tune
@@ -116,6 +120,10 @@ class MainActivity : ComponentActivity() {
             SolovievTheme {
                 PlayerApp(
                     onWebViewCreated = { activeWebView = it },
+                    onRutubeCommand = { type, seconds ->
+                        val data = if (type == "player:relativelySeek") "{\\\"time\\\":$seconds}" else "{}"
+                        activeWebView?.evaluateJavascript("window.rutubeCommand && window.rutubeCommand('$type',$data);", null)
+                    },
                     onKeepScreenOnChanged = { enabled ->
                         if (enabled) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                         else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -177,6 +185,7 @@ private fun SolovievTheme(content: @Composable () -> Unit) {
 @Composable
 private fun PlayerApp(
     onWebViewCreated: (WebView) -> Unit,
+    onRutubeCommand: (String, Int) -> Unit,
     onKeepScreenOnChanged: (Boolean) -> Unit,
     onOpenExternal: (String) -> Unit
 ) {
@@ -250,6 +259,7 @@ private fun PlayerApp(
                         onReload = { reloadToken++ },
                         onArchive = { tab = AppTab.ARCHIVE },
                         onWebViewCreated = onWebViewCreated,
+                        onRutubeCommand = onRutubeCommand,
                         onOpenExternal = onOpenExternal
                     )
                     AppTab.ARCHIVE -> ArchiveScreen(
@@ -330,6 +340,7 @@ private fun LiveScreen(
     onReload: () -> Unit,
     onArchive: () -> Unit,
     onWebViewCreated: (WebView) -> Unit,
+    onRutubeCommand: (String, Int) -> Unit,
     onOpenExternal: (String) -> Unit
 ) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -343,6 +354,7 @@ private fun LiveScreen(
                         onWebViewCreated = onWebViewCreated,
                         modifier = Modifier.fillMaxWidth().weight(1f)
                     )
+                    PlaybackControls(onCommand = onRutubeCommand)
                 }
                 Column(
                     Modifier.weight(0.82f).fillMaxHeight().verticalScroll(rememberScrollState()),
@@ -364,6 +376,7 @@ private fun LiveScreen(
                     onWebViewCreated = onWebViewCreated,
                     modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f)
                 )
+                PlaybackControls(onCommand = onRutubeCommand)
                 LiveInfoCard()
                 PlayerActions(onReload, onArchive, onOpenExternal)
                 QualityHelpCard()
@@ -395,7 +408,8 @@ private fun PlayerCard(
             reloadToken = reloadToken,
             modifier = Modifier.fillMaxSize(),
             onState = { pageState = it },
-            onWebViewCreated = onWebViewCreated
+            onWebViewCreated = onWebViewCreated,
+            isRutubeEmbed = true
         )
         if (pageState == BrowserState.LOADING) {
             Box(
@@ -643,7 +657,8 @@ private fun BrowserSurface(
     reloadToken: Int,
     modifier: Modifier = Modifier,
     onState: (BrowserState) -> Unit,
-    onWebViewCreated: (WebView) -> Unit
+    onWebViewCreated: (WebView) -> Unit,
+    isRutubeEmbed: Boolean = false
 ) {
     val context = LocalContext.current
     AndroidView(
@@ -693,7 +708,11 @@ private fun BrowserSurface(
                 CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
                 tag = url + "|" + reloadToken
                 onWebViewCreated(this)
-                loadUrl(url)
+                if (isRutubeEmbed) {
+                    loadDataWithBaseURL("https://rutube.ru/", rutubeEmbedHtml(), "text/html", "UTF-8", null)
+                } else {
+                    loadUrl(url)
+                }
             }
         },
         update = { view ->
@@ -701,11 +720,136 @@ private fun BrowserSurface(
             if (view.tag != requestTag) {
                 view.tag = requestTag
                 onState(BrowserState.LOADING)
-                view.loadUrl(url)
+                if (isRutubeEmbed) {
+                    view.loadDataWithBaseURL("https://rutube.ru/", rutubeEmbedHtml(), "text/html", "UTF-8", null)
+                } else {
+                    view.loadUrl(url)
+                }
             }
         }
     )
 }
+
+@Composable
+private fun PlaybackControls(onCommand: (String, Int) -> Unit) {
+    var playing by remember { mutableStateOf(true) }
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 2.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        IconOnlyControl(
+            icon = Icons.Default.Replay10,
+            description = "Назад на 10 секунд",
+            accent = Violet,
+            onClick = { onCommand("player:relativelySeek", -10) }
+        )
+        Spacer(Modifier.size(13.dp))
+        IconOnlyControl(
+            icon = if (playing) Icons.Default.Pause else Icons.Default.PlayArrow,
+            description = if (playing) "Пауза" else "Продолжить",
+            accent = Mint,
+            prominent = true,
+            onClick = {
+                if (playing) onCommand("player:pause", 0) else onCommand("player:play", 0)
+                playing = !playing
+            }
+        )
+        Spacer(Modifier.size(13.dp))
+        IconOnlyControl(
+            icon = Icons.Default.Forward10,
+            description = "Вперёд на 10 секунд",
+            accent = Violet,
+            onClick = { onCommand("player:relativelySeek", 10) }
+        )
+    }
+}
+
+@Composable
+private fun IconOnlyControl(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    description: String,
+    accent: Color,
+    prominent: Boolean = false,
+    onClick: () -> Unit
+) {
+    val size = if (prominent) 58.dp else 48.dp
+    Box(
+        Modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(
+                Brush.linearGradient(
+                    listOf(
+                        Color.White.copy(alpha = if (prominent) 0.22f else 0.15f),
+                        accent.copy(alpha = if (prominent) 0.22f else 0.13f),
+                        Color.White.copy(alpha = 0.055f)
+                    )
+                )
+            )
+            .border(
+                1.dp,
+                Brush.linearGradient(listOf(Color.White.copy(alpha = 0.33f), accent.copy(alpha = 0.25f))),
+                CircleShape
+            )
+            .clickable(onClick = onClick)
+            .focusable(),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            icon,
+            contentDescription = description,
+            tint = accent,
+            modifier = Modifier.size(if (prominent) 27.dp else 23.dp)
+        )
+    }
+}
+
+private fun rutubeEmbedHtml(): String = """
+<!doctype html>
+<html>
+<head>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<style>
+html,body{margin:0;padding:0;width:100%;height:100%;background:#000;overflow:hidden}
+iframe{position:absolute;inset:0;width:100%;height:100%;border:0;background:#000}
+</style>
+</head>
+<body>
+<iframe id="rutube-frame"
+ src="$RUTUBE_EMBED_URL"
+ allow="autoplay; clipboard-write; encrypted-media; picture-in-picture; fullscreen"
+ allowfullscreen webkitallowfullscreen mozallowfullscreen></iframe>
+<script>
+(function(){
+  var frame=document.getElementById('rutube-frame');
+  var ready=false;
+  var pending=[];
+  function deliver(message){
+    if(!frame || !frame.contentWindow) return;
+    frame.contentWindow.postMessage(JSON.stringify(message),'https://rutube.ru');
+  }
+  window.rutubeCommand=function(type,data){
+    var message={type:type,data:data||{}};
+    if(!ready){pending.push(message);return;}
+    deliver(message);
+  };
+  window.addEventListener('message',function(event){
+    if(event.origin!=='https://rutube.ru' || event.source!==frame.contentWindow) return;
+    var message=event.data;
+    if(typeof message==='string'){
+      try{message=JSON.parse(message);}catch(e){return;}
+    }
+    if(message && message.type==='player:ready'){
+      ready=true;
+      while(pending.length) deliver(pending.shift());
+    }
+  });
+})();
+</script>
+</body>
+</html>
+""".trimIndent()
 
 @Composable
 private fun LiquidNavigationBar(
