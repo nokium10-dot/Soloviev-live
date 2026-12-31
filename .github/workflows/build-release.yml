@@ -75,16 +75,16 @@ jobs:
           test -x "$APKSIGNER"
           "$APKSIGNER" verify --verbose "$RELEASE_APK"
           mkdir -p output
-          cp "$RELEASE_APK" "output/SolovievLiveTV-v1.1.0.apk"
-          cp "$DEBUG_APK" "output/SolovievLiveTV-v1.1.0-debug.apk"
-          sha256sum "output/SolovievLiveTV-v1.1.0.apk" | tee output/SHA256SUMS.txt
+          cp "$RELEASE_APK" "output/SolovievLiveTV-v1.1.1.apk"
+          cp "$DEBUG_APK" "output/SolovievLiveTV-v1.1.1-debug.apk"
+          sha256sum "output/SolovievLiveTV-v1.1.1.apk" | tee output/SHA256SUMS.txt
 
       - name: Upload signed Release APK
         uses: actions/upload-artifact@v4
         with:
-          name: SolovievLiveTV-release-v1.1.0
+          name: SolovievLiveTV-release-v1.1.1
           path: |
-            output/SolovievLiveTV-v1.1.0.apk
+            output/SolovievLiveTV-v1.1.1.apk
             output/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 30
@@ -92,7 +92,7 @@ jobs:
       - name: Upload Debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: SolovievLiveTV-debug-v1.1.0
-          path: output/SolovievLiveTV-v1.1.0-debug.apk
+          name: SolovievLiveTV-debug-v1.1.1
+          path: output/SolovievLiveTV-v1.1.1-debug.apk
           if-no-files-found: error
           retention-days: 7
