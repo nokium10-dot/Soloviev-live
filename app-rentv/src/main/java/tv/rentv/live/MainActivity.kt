@@ -74,6 +74,7 @@ private fun RenTvPlayerScreen() {
     val focusRequester = remember { FocusRequester() }
     var webView by remember { mutableStateOf<WebView?>(null) }
     var isPlaying by remember { mutableStateOf(true) }
+    var isPlayerReady by remember { mutableStateOf(false) }
     var controlsVisible by remember { mutableStateOf(true) }
     var qualityMenuExpanded by remember { mutableStateOf(false) }
     var qualities by remember { mutableStateOf(listOf("Авто")) }
@@ -83,9 +84,13 @@ private fun RenTvPlayerScreen() {
 
     fun sendPlayerCommand(type: String, data: JSONObject = JSONObject()) {
         val payload = JSONObject().put("type", type).put("data", data)
-        val script = "var f=document.getElementById('rentv-player');" +
-            "if(f&&f.contentWindow)f.contentWindow.postMessage(" +
-            JSONObject.quote(payload.toString()) + ",'*');"
+        val script = "var p={type:" + JSONObject.quote(type) + ",data:" + data.toString() + "};" +
+            "if(typeof window.rutubeCommand==='function'){" +
+            "window.rutubeCommand(p.type,p.data);" +
+            "}else{" +
+            "window.__rutubeAndroidQueue=window.__rutubeAndroidQueue||[];" +
+            "window.__rutubeAndroidQueue.push(p);" +
+            "}"
         webView?.evaluateJavascript(script, null)
     }
 
@@ -109,9 +114,21 @@ private fun RenTvPlayerScreen() {
         #rentv-player{position:absolute;inset:0;width:100%;height:100%;border:0;background:#000}
         </style></head><body>
         <iframe id="rentv-player"
-          src="https://rutube.ru/play/embed/54395b96ad1a7b49966f46a6eee370a4?autoplay=true&q=auto&skinColor=ffffff"
+          src="https://rutube.ru/play/embed/54395b96ad1a7b49966f46a6eee370a4?autoplay=true&autostartmute=false&q=auto&skinColor=ffffff"
           allow="autoplay; fullscreen; picture-in-picture" allowfullscreen frameborder="0"></iframe>
         <script>
+        var rutubeFrameReady = false;
+        var rutubeCommands = window.__rutubeAndroidQueue || [];
+        window.__rutubeAndroidQueue = [];
+        window.rutubeCommand = function(type,data){
+          var f=document.getElementById('rentv-player');
+          var command={type:type,data:data||{}};
+          if(!f||!f.contentWindow||!rutubeFrameReady){
+            rutubeCommands.push(command);
+            return;
+          }
+          f.contentWindow.postMessage(JSON.stringify(command),'*');
+        };
         window.addEventListener('message',function(event){
           if(event.origin.indexOf('rutube.ru')===-1)return;
           try{
@@ -120,12 +137,19 @@ private fun RenTvPlayerScreen() {
             if(window.AndroidPlayer)window.AndroidPlayer.onPlayerEvent(m.type,JSON.stringify(m.data||{}));
             if(m.type==='player:ready'){
               var f=document.getElementById('rentv-player');
-              f.contentWindow.postMessage(JSON.stringify({type:'player:hideControls'}),'*');
-              f.contentWindow.postMessage(JSON.stringify({type:'player:unMute'}),'*');
-              f.contentWindow.postMessage(JSON.stringify({type:'player:setVolume',data:{volume:1}}),'*');
+              rutubeFrameReady=true;
+              // RUTUBE requires commands after player:ready.
+              window.rutubeCommand('player:unMute',{});
+              window.rutubeCommand('player:setVolume',{volume:1});
+              window.rutubeCommand('player:play',{});
+              window.rutubeCommand('player:hideControls',{});
+              var pending=rutubeCommands.splice(0);
+              pending.forEach(function(command){
+                f.contentWindow.postMessage(JSON.stringify(command),'*');
+              });
             }
             if(m.type==='player:qualityList'){
-              document.getElementById('rentv-player').contentWindow.postMessage(JSON.stringify({type:'player:hideControls'}),'*');
+              window.rutubeCommand('player:hideControls',{});
             }
           }catch(e){}
         });
@@ -141,12 +165,8 @@ private fun RenTvPlayerScreen() {
                     when (type) {
                         "player:ready" -> {
                             playerError = null
-                            webView?.evaluateJavascript(
-                                "var f=document.getElementById('rentv-player');" +
-                                    "f.contentWindow.postMessage(JSON.stringify({type:'player:unMute'}),'*');" +
-                                    "f.contentWindow.postMessage(JSON.stringify({type:'player:setVolume',data:{volume:1}}),'*');",
-                                null
-                            )
+                            isPlayerReady = true
+                            isPlaying = true
                         }
                         "player:qualityList" -> runCatching {
                             val list = JSONObject(data).optJSONArray("list") ?: JSONArray()
@@ -157,6 +177,14 @@ private fun RenTvPlayerScreen() {
                         }
                         "player:changeState" -> {
                             isPlaying = JSONObject(data).optString("state") == "playing"
+                        }
+                        "player:playStart" -> isPlaying = true
+                        "player:volumeChange" -> {
+                            val volumeState = JSONObject(data)
+                            if (volumeState.optBoolean("muted", false) || volumeState.optDouble("volume", 1.0) <= 0.0) {
+                                sendPlayerCommand("player:unMute")
+                                sendPlayerCommand("player:setVolume", JSONObject().put("volume", 1))
+                            }
                         }
                         "player:error" -> playerError = "Не удалось загрузить эфир РЕН ТВ"
                     }
