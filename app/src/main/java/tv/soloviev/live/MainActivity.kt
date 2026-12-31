@@ -142,7 +142,7 @@ private fun MinimalLivePlayer(onWebViewCreated: (WebView) -> Unit) {
                     settings.domStorageEnabled = true
                     settings.loadsImagesAutomatically = true
                     settings.mediaPlaybackRequiresUserGesture = false
-                    settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER
+                    settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                     settings.setSupportMultipleWindows(false)
                     settings.cacheMode = WebSettings.LOAD_DEFAULT
                     overScrollMode = View.OVER_SCROLL_NEVER
