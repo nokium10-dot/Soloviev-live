@@ -195,8 +195,10 @@ private fun LiveScreen(
     var embeddedWebView by remember { mutableStateOf<WebView?>(null) }
     var fallbackPaused by remember { mutableStateOf(false) }
     var pauseButtonFocused by remember { mutableStateOf(false) }
+    var qualityButtonFocused by remember { mutableStateOf(false) }
     val rootFocusRequester = remember { FocusRequester() }
     val pauseFocusRequester = remember { FocusRequester() }
+    val qualityFocusRequester = remember { FocusRequester() }
 
     fun revealControls() {
         controlsVisible = true
@@ -235,57 +237,108 @@ private fun LiveScreen(
         return when (keyCode) {
             KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
             KeyEvent.KEYCODE_BUTTON_A,
+            KeyEvent.KEYCODE_BUTTON_SELECT,
             KeyEvent.KEYCODE_SPACE -> {
-                val playing = if (useEmbedFallback) !fallbackPaused else player.isPlaying
-                setPlayback(!playing)
-                true
+                if (qualityMenuExpanded) {
+                    false
+                } else {
+                    val playing = if (useEmbedFallback) !fallbackPaused else player.isPlaying
+                    setPlayback(!playing)
+                    true
+                }
             }
+
+            KeyEvent.KEYCODE_DPAD_CENTER,
+            KeyEvent.KEYCODE_ENTER,
+            KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                if (qualityMenuExpanded) {
+                    false
+                } else {
+                    val playing = if (useEmbedFallback) !fallbackPaused else player.isPlaying
+                    setPlayback(!playing)
+                    true
+                }
+            }
+
             KeyEvent.KEYCODE_MEDIA_PLAY -> {
                 setPlayback(true)
                 true
             }
+
             KeyEvent.KEYCODE_MEDIA_PAUSE -> {
                 setPlayback(false)
                 true
             }
+
             KeyEvent.KEYCODE_MEDIA_REWIND -> {
                 revealControls()
                 if (!useEmbedFallback && player.isCurrentMediaItemSeekable) player.seekBack()
                 true
             }
+
             KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> {
                 revealControls()
                 if (!useEmbedFallback && player.isCurrentMediaItemSeekable) player.seekForward()
                 true
             }
-            KeyEvent.KEYCODE_DPAD_CENTER,
-            KeyEvent.KEYCODE_ENTER,
-            KeyEvent.KEYCODE_NUMPAD_ENTER -> {
-                if (!controlsVisible) {
-                    revealControls()
-                    true
-                } else {
+
+            KeyEvent.KEYCODE_DPAD_UP -> {
+                if (qualityMenuExpanded) {
                     false
+                } else {
+                    revealControls()
+                    qualityMenuExpanded = true
+                    qualityFocusRequester.requestFocus()
+                    true
                 }
             }
-            KeyEvent.KEYCODE_DPAD_UP,
-            KeyEvent.KEYCODE_DPAD_DOWN,
-            KeyEvent.KEYCODE_DPAD_LEFT,
+
+            KeyEvent.KEYCODE_DPAD_DOWN -> {
+                if (qualityMenuExpanded) {
+                    false
+                } else {
+                    revealControls()
+                    pauseFocusRequester.requestFocus()
+                    true
+                }
+            }
+
+            KeyEvent.KEYCODE_DPAD_LEFT -> {
+                if (qualityMenuExpanded) {
+                    false
+                } else {
+                    revealControls()
+                    if (!useEmbedFallback && player.isCurrentMediaItemSeekable) {
+                        player.seekBack()
+                    } else {
+                        qualityFocusRequester.requestFocus()
+                    }
+                    true
+                }
+            }
+
             KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                if (!controlsVisible) {
-                    revealControls()
-                    true
+                if (qualityMenuExpanded) {
+                    false
                 } else {
                     revealControls()
-                    false
+                    if (!useEmbedFallback && player.isCurrentMediaItemSeekable) {
+                        player.seekForward()
+                    } else {
+                        pauseFocusRequester.requestFocus()
+                    }
+                    true
                 }
             }
+
             KeyEvent.KEYCODE_MENU,
             KeyEvent.KEYCODE_SETTINGS -> {
                 revealControls()
                 qualityMenuExpanded = true
+                qualityFocusRequester.requestFocus()
                 true
             }
+
             else -> false
         }
     }
@@ -295,8 +348,12 @@ private fun LiveScreen(
     }
 
     LaunchedEffect(controlsVisible) {
-        if (controlsVisible) pauseFocusRequester.requestFocus()
-        else rootFocusRequester.requestFocus()
+        if (controlsVisible) {
+            delay(80)
+            pauseFocusRequester.requestFocus()
+        } else {
+            rootFocusRequester.requestFocus()
+        }
     }
 
     DisposableEffect(player, useEmbedFallback) {
@@ -447,7 +504,15 @@ private fun LiveScreen(
                             Spacer(Modifier.weight(1f))
                             Box {
                                 Surface(
-                                    modifier = Modifier.focusable(),
+                                    modifier = Modifier
+                                        .focusRequester(qualityFocusRequester)
+                                        .onFocusChanged { qualityButtonFocused = it.isFocused }
+                                        .focusable()
+                                        .border(
+                                            width = if (qualityButtonFocused) 2.dp else 1.dp,
+                                            color = Color.White.copy(alpha = if (qualityButtonFocused) 0.75f else 0.16f),
+                                            shape = RoundedCornerShape(24.dp)
+                                        ),
                                     onClick = {
                                         qualityMenuExpanded = true
                                         revealControls()
