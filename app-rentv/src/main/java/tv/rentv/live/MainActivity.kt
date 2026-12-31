@@ -250,13 +250,13 @@ private fun RenTvScreen(
                 if (selectedControl == "quality") {
                     openOfficialQualityMenu()
                 } else {
-                    runPageCommand(!isPaused)
+                    runPageCommand(isPaused)
                 }
                 true
             }
             KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
             KeyEvent.KEYCODE_SPACE -> {
-                runPageCommand(!isPaused)
+                runPageCommand(isPaused)
                 true
             }
             KeyEvent.KEYCODE_MEDIA_PLAY -> {
@@ -382,7 +382,9 @@ private fun RenTvScreen(
                                 (function() {
                                     var frame = document.getElementById('renRutubePlayer');
                                     var playerReady = false;
+                                    var qualityListReady = false;
                                     var pendingCommands = [];
+                                    var pendingQuality = null;
 
                                     function postToPlayer(type, data) {
                                         if (!frame || !frame.contentWindow) return;
@@ -391,6 +393,23 @@ private fun RenTvScreen(
                                                 JSON.stringify({type: type, data: data || {}}), '*'
                                             );
                                         } catch (e) {}
+                                    }
+
+                                    function flushPendingCommands() {
+                                        if (!playerReady) return;
+                                        if (pendingCommands.length) {
+                                            var queued = pendingCommands.splice(0);
+                                            queued.forEach(function(command) {
+                                                postToPlayer(command.type, command.data);
+                                            });
+                                        }
+                                    }
+
+                                    function applyPendingQuality() {
+                                        if (!playerReady || !qualityListReady || pendingQuality === null) return;
+                                        var quality = pendingQuality;
+                                        pendingQuality = null;
+                                        postToPlayer('player:changeQuality', {quality: quality});
                                     }
 
                                     window.renPlayerCommand = function(type, data) {
@@ -402,12 +421,11 @@ private fun RenTvScreen(
                                         postToPlayer(command.type, command.data);
                                     };
 
+                                    // Change quality in the existing player session. Replacing frame.src
+                                    // would restart the live stream and can trigger another preroll.
                                     window.setRenQuality = function(quality) {
-                                        var base = 'https://rutube.ru/play/embed/54395b96ad1a7b49966f46a6eee370a4';
-                                        var params = 'autostartmute=false&autoplay=true&skinColor=ff5a00&q=' +
-                                            encodeURIComponent(quality);
-                                        playerReady = false;
-                                        frame.src = base + '?' + params;
+                                        pendingQuality = quality || 'auto';
+                                        applyPendingQuality();
                                     };
 
                                     window.addEventListener('message', function(event) {
@@ -421,6 +439,7 @@ private fun RenTvScreen(
 
                                         if (message.type === 'player:ready') {
                                             playerReady = true;
+                                            qualityListReady = false;
                                             postToPlayer('player:play', {});
                                             postToPlayer('player:unMute', {});
                                             postToPlayer('player:setVolume', {volume: 1});
@@ -428,13 +447,10 @@ private fun RenTvScreen(
                                                 postToPlayer('player:unMute', {});
                                                 postToPlayer('player:setVolume', {volume: 1});
                                             }, 350);
-
-                                            if (pendingCommands.length !== 0) {
-                                                var queued = pendingCommands.splice(0);
-                                                queued.forEach(function(command) {
-                                                    postToPlayer(command.type, command.data);
-                                                });
-                                            }
+                                            flushPendingCommands();
+                                        } else if (message.type === 'player:qualityList') {
+                                            qualityListReady = true;
+                                            applyPendingQuality();
                                         }
                                     });
                                 })();
@@ -598,7 +614,7 @@ private fun RenTvScreen(
                     color = Color(0x66434D5D),
                     onClick = {
                         selectedControl = "pause"
-                        runPageCommand(!isPaused)
+                        runPageCommand(isPaused)
                     }
                 ) {
                     Box(contentAlignment = Alignment.Center) {
