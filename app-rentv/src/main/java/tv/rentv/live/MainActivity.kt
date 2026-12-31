@@ -113,7 +113,7 @@ private fun RenTvPlayerScreen() {
     val context = LocalContext.current
     val focusRequester = remember { FocusRequester() }
 
-    val player = remember {
+    val exoPlayer = remember {
         val httpFactory = DefaultHttpDataSource.Factory()
             .setUserAgent("Mozilla/5.0 (Linux; Android TV) REN-TV-Live-Box/1.4")
             .setAllowCrossProtocolRedirects(true)
@@ -138,10 +138,10 @@ private fun RenTvPlayerScreen() {
             }
     }
 
-    var playbackState by remember { mutableIntStateOf(player.playbackState) }
-    var isPlaying by remember { mutableStateOf(player.isPlaying) }
+    var playbackState by remember { mutableIntStateOf(exoPlayer.playbackState) }
+    var isPlaying by remember { mutableStateOf(exoPlayer.isPlaying) }
     var playerError by remember { mutableStateOf<String?>(null) }
-    var currentTracks by remember { mutableStateOf(player.currentTracks) }
+    var currentTracks by remember { mutableStateOf(exoPlayer.currentTracks) }
     var controlsVisible by remember { mutableStateOf(true) }
     var qualityMenuExpanded by remember { mutableStateOf(false) }
     var selectedQualityIndex by remember { mutableIntStateOf(0) }
@@ -179,7 +179,7 @@ private fun RenTvPlayerScreen() {
     fun applyQuality(index: Int) {
         selectedQualityIndex = index.coerceIn(0, qualityOptions.lastIndex)
         val option = qualityOptions[selectedQualityIndex]
-        val builder = player.trackSelectionParameters.buildUpon()
+        val builder = exoPlayer.trackSelectionParameters.buildUpon()
             .clearOverridesOfType(C.TRACK_TYPE_VIDEO)
 
         if (option.trackGroup != null && option.trackIndex != null) {
@@ -191,17 +191,17 @@ private fun RenTvPlayerScreen() {
             )
         }
 
-        player.trackSelectionParameters = builder.build()
+        exoPlayer.trackSelectionParameters = builder.build()
         qualityMenuExpanded = false
         revealControls()
     }
 
     fun togglePlayback() {
-        if (player.isPlaying) player.pause() else player.play()
+        if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
         revealControls()
     }
 
-    DisposableEffect(player) {
+    DisposableEffect(exoPlayer) {
         val listener = object : Player.Listener {
             override fun onPlaybackStateChanged(state: Int) {
                 playbackState = state
@@ -228,10 +228,10 @@ private fun RenTvPlayerScreen() {
                 }
             }
         }
-        player.addListener(listener)
+        exoPlayer.addListener(listener)
         onDispose {
-            player.removeListener(listener)
-            player.release()
+            exoPlayer.removeListener(listener)
+            exoPlayer.release()
         }
     }
 
@@ -293,13 +293,13 @@ private fun RenTvPlayerScreen() {
                         }
 
                         KeyEvent.KEYCODE_MEDIA_PLAY -> {
-                            player.play()
+                            exoPlayer.play()
                             revealControls()
                             true
                         }
 
                         KeyEvent.KEYCODE_MEDIA_PAUSE -> {
-                            player.pause()
+                            exoPlayer.pause()
                             revealControls()
                             true
                         }
@@ -325,7 +325,7 @@ private fun RenTvPlayerScreen() {
             modifier = Modifier.fillMaxSize(),
             factory = { viewContext ->
                 PlayerView(viewContext).apply {
-                    player = player
+                    player = exoPlayer
                     useController = false
                     resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
                     setShutterBackgroundColor(android.graphics.Color.BLACK)
@@ -335,7 +335,7 @@ private fun RenTvPlayerScreen() {
                 }
             },
             update = { view ->
-                if (view.player !== player) view.player = player
+                if (view.player !== exoPlayer) view.player = exoPlayer
             }
         )
 
@@ -463,8 +463,8 @@ private fun RenTvPlayerScreen() {
                 Surface(
                     onClick = {
                         playerError = null
-                        player.prepare()
-                        player.play()
+                        exoPlayer.prepare()
+                        exoPlayer.play()
                         revealControls()
                     },
                     color = Color(0xFFFF5A00),
