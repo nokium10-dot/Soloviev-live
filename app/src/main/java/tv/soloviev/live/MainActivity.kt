@@ -17,6 +17,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -92,6 +93,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.zIndex
 
 private const val RUTUBE_EMBED_URL = "https://rutube.ru/play/embed/c9b87c0b00cfff9b37f95b9c8e4eed42?autoplay=true&autostartmute=false&skinColor=b8a7ff&q=360"
 private const val RUTUBE_LIVE_URL = "https://rutube.ru/play/embed/c9b87c0b00cfff9b37f95b9c8e4eed42?autoplay=true&autostartmute=false&skinColor=b8a7ff&q=360"
@@ -114,8 +116,17 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        window.statusBarColor = AndroidColor.rgb(16, 16, 27)
-        window.navigationBarColor = AndroidColor.rgb(16, 16, 27)
+        window.statusBarColor = AndroidColor.BLACK
+        window.navigationBarColor = AndroidColor.BLACK
+        @Suppress("DEPRECATION")
+        window.decorView.systemUiVisibility = (
+            android.view.View.SYSTEM_UI_FLAG_FULLSCREEN or
+                android.view.View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
+                android.view.View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
+                android.view.View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
+                android.view.View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
+                android.view.View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+            )
         setContent {
             SolovievTheme {
                 PlayerApp(
@@ -204,87 +215,53 @@ private fun PlayerApp(
         prefs.edit().putBoolean("title_visible", titleVisible).apply()
     }
 
-    BackHandler(enabled = tab != AppTab.LIVE) {
-        tab = AppTab.LIVE
-    }
+    BackHandler(enabled = tab != AppTab.LIVE) { tab = AppTab.LIVE }
 
-    Box(
-        Modifier
-            .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    listOf(Color(0xFF0D0E18), Bg, Color(0xFF141522))
-                )
+    Box(Modifier.fillMaxSize().background(Bg)) {
+        if (tab == AppTab.LIVE) {
+            LiveScreen(
+                reloadToken = reloadToken,
+                onReload = { reloadToken++ },
+                onTabSelected = { tab = it },
+                onWebViewCreated = onWebViewCreated,
+                onRutubeCommand = onRutubeCommand
             )
-            .drawBehind {
-                drawCircle(
-                    Brush.radialGradient(
-                        listOf(Violet.copy(alpha = 0.13f), Color.Transparent),
-                        center = androidx.compose.ui.geometry.Offset(size.width * 0.08f, size.height * 0.06f),
-                        radius = size.width * 0.72f
-                    )
-                )
-                drawCircle(
-                    Brush.radialGradient(
-                        listOf(Mint.copy(alpha = 0.075f), Color.Transparent),
-                        center = androidx.compose.ui.geometry.Offset(size.width * 0.94f, size.height * 0.55f),
-                        radius = size.width * 0.66f
-                    )
-                )
-            }
-    ) {
-        Column(
-            Modifier
-                .fillMaxSize()
-                .systemBarsPadding()
-                .navigationBarsPadding()
-                .padding(horizontal = 16.dp)
-        ) {
-            if (titleVisible) {
+        } else {
+            Column(
+                Modifier.fillMaxSize().systemBarsPadding().navigationBarsPadding().padding(horizontal = 16.dp)
+            ) {
                 TopBar()
-            }
-
-            AnimatedContent(
-                targetState = tab,
-                modifier = Modifier.weight(1f).fillMaxWidth(),
-                transitionSpec = {
-                    (fadeIn(tween(230)) + slideInHorizontally { it / 22 }) togetherWith
-                        (fadeOut(tween(160)) + slideOutHorizontally { -it / 24 })
-                },
-                label = "mainTab"
-            ) { selected ->
-                when (selected) {
-                    AppTab.LIVE -> LiveScreen(
-                        reloadToken = reloadToken,
-                        onReload = { reloadToken++ },
-                        onArchive = { tab = AppTab.ARCHIVE },
-                        onWebViewCreated = onWebViewCreated,
-                        onRutubeCommand = onRutubeCommand,
-                        onOpenExternal = onOpenExternal
-                    )
-                    AppTab.ARCHIVE -> ArchiveScreen(
-                        reloadToken = reloadToken,
-                        onReload = { reloadToken++ },
-                        onWebViewCreated = onWebViewCreated,
-                        onOpenExternal = onOpenExternal
-                    )
-                    AppTab.SETTINGS -> SettingsScreen(
-                        titleVisible = titleVisible,
-                        onTitleVisibleChange = { titleVisible = it },
-                        keepScreenOn = keepScreenOn,
-                        onKeepScreenOnChange = { keepScreenOn = it },
-                        onArchive = { tab = AppTab.ARCHIVE },
-                        onOpenExternal = onOpenExternal
-                    )
+                AnimatedContent(
+                    targetState = tab,
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    transitionSpec = {
+                        (fadeIn(tween(230)) + slideInHorizontally { it / 22 }) togetherWith
+                            (fadeOut(tween(160)) + slideOutHorizontally { -it / 24 })
+                    },
+                    label = "mainTab"
+                ) { selected ->
+                    when (selected) {
+                        AppTab.LIVE -> Unit
+                        AppTab.ARCHIVE -> ArchiveScreen(
+                            reloadToken = reloadToken,
+                            onReload = { reloadToken++ },
+                            onWebViewCreated = onWebViewCreated,
+                            onOpenExternal = onOpenExternal
+                        )
+                        AppTab.SETTINGS -> SettingsScreen(
+                            titleVisible = titleVisible,
+                            onTitleVisibleChange = { titleVisible = it },
+                            keepScreenOn = keepScreenOn,
+                            onKeepScreenOnChange = { keepScreenOn = it },
+                            onArchive = { tab = AppTab.ARCHIVE },
+                            onOpenExternal = onOpenExternal
+                        )
+                    }
                 }
+                Spacer(Modifier.height(9.dp))
+                LiquidNavigationBar(selected = tab, onSelected = { tab = it })
+                Spacer(Modifier.height(8.dp))
             }
-
-            Spacer(Modifier.height(9.dp))
-            LiquidNavigationBar(
-                selected = tab,
-                onSelected = { tab = it }
-            )
-            Spacer(Modifier.height(8.dp))
         }
     }
 }
@@ -338,48 +315,122 @@ private fun TopBar() {
 private fun LiveScreen(
     reloadToken: Int,
     onReload: () -> Unit,
-    onArchive: () -> Unit,
+    onTabSelected: (AppTab) -> Unit,
     onWebViewCreated: (WebView) -> Unit,
-    onRutubeCommand: (String, Int) -> Unit,
-    onOpenExternal: (String) -> Unit
+    onRutubeCommand: (String, Int) -> Unit
 ) {
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        val wide = maxWidth >= 900.dp
-        if (wide) {
-            Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                Column(Modifier.weight(1.7f).fillMaxHeight()) {
-                    PlayerCard(
-                        url = RUTUBE_EMBED_URL,
-                        reloadToken = reloadToken,
-                        onWebViewCreated = onWebViewCreated,
-                        modifier = Modifier.fillMaxWidth().weight(1f)
-                    )
-                    PlaybackControls(onCommand = onRutubeCommand)
-                }
-                Column(
-                    Modifier.weight(0.82f).fillMaxHeight().verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(13.dp)
-                ) {
-                    LiveInfoCard()
-                    PlayerActions(onReload, onArchive, onOpenExternal)
-                    QualityHelpCard()
-                }
-            }
-        } else {
-            Column(
-                Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(13.dp)
-            ) {
-                PlayerCard(
-                    url = RUTUBE_EMBED_URL,
-                    reloadToken = reloadToken,
-                    onWebViewCreated = onWebViewCreated,
-                    modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f)
+    var controlsVisible by rememberSaveable { mutableStateOf(false) }
+    var controlsTimer by remember { mutableIntStateOf(0) }
+    var playing by remember { mutableStateOf(true) }
+
+    LaunchedEffect(controlsVisible, controlsTimer) {
+        if (controlsVisible) {
+            kotlinx.coroutines.delay(4200)
+            controlsVisible = false
+        }
+    }
+
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        PlayerCard(
+            url = RUTUBE_EMBED_URL,
+            reloadToken = reloadToken,
+            onWebViewCreated = onWebViewCreated,
+            onPlayerTouch = {
+                controlsVisible = true
+                controlsTimer++
+            },
+            modifier = Modifier.fillMaxSize()
+        )
+
+        AnimatedVisibility(
+            visible = controlsVisible,
+            enter = fadeIn(tween(180)),
+            exit = fadeOut(tween(260)),
+            modifier = Modifier.fillMaxSize().zIndex(2f)
+        ) {
+            Box(Modifier.fillMaxSize()) {
+                Box(
+                    Modifier.fillMaxWidth().height(104.dp).align(Alignment.TopCenter)
+                        .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.72f), Color.Black.copy(alpha = 0.18f), Color.Transparent)))
                 )
-                PlaybackControls(onCommand = onRutubeCommand)
-                LiveInfoCard()
-                PlayerActions(onReload, onArchive, onOpenExternal)
-                QualityHelpCard()
+                Box(
+                    Modifier.fillMaxWidth().height(124.dp).align(Alignment.BottomCenter)
+                        .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.22f), Color.Black.copy(alpha = 0.78f))))
+                )
+                Row(
+                    Modifier.fillMaxWidth().align(Alignment.TopCenter).padding(horizontal = 18.dp, vertical = 13.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("СОЛОВЬЁВ LIVE", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 14.sp, letterSpacing = 1.sp)
+                        Text("Прямой эфир", color = Color.White.copy(alpha = 0.7f), fontSize = 10.sp)
+                    }
+                    IconOnlyControl(
+                        icon = Icons.Default.Refresh,
+                        description = "Переподключить эфир",
+                        accent = Violet,
+                        compact = true,
+                        onClick = {
+                            onReload()
+                            controlsTimer++
+                        }
+                    )
+                    Spacer(Modifier.size(9.dp))
+                    IconOnlyControl(
+                        icon = Icons.Default.Archive,
+                        description = "Архив трансляций",
+                        accent = Mint,
+                        compact = true,
+                        onClick = { onTabSelected(AppTab.ARCHIVE) }
+                    )
+                    Spacer(Modifier.size(9.dp))
+                    IconOnlyControl(
+                        icon = Icons.Default.Settings,
+                        description = "Настройки",
+                        accent = Pink,
+                        compact = true,
+                        onClick = { onTabSelected(AppTab.SETTINGS) }
+                    )
+                }
+
+                Row(
+                    Modifier.align(Alignment.BottomCenter).padding(bottom = 26.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconOnlyControl(
+                        icon = Icons.Default.Replay10,
+                        description = "Назад на 10 секунд",
+                        accent = Color.White,
+                        onClick = {
+                            onRutubeCommand("player:relativelySeek", -10)
+                            controlsTimer++
+                        }
+                    )
+                    Spacer(Modifier.size(24.dp))
+                    IconOnlyControl(
+                        icon = if (playing) Icons.Default.Pause else Icons.Default.PlayArrow,
+                        description = if (playing) "Пауза" else "Продолжить",
+                        accent = Violet,
+                        prominent = true,
+                        onClick = {
+                            if (playing) onRutubeCommand("player:pause", 0)
+                            else onRutubeCommand("player:play", 0)
+                            playing = !playing
+                            controlsTimer++
+                        }
+                    )
+                    Spacer(Modifier.size(24.dp))
+                    IconOnlyControl(
+                        icon = Icons.Default.Forward10,
+                        description = "Вперёд на 10 секунд",
+                        accent = Color.White,
+                        onClick = {
+                            onRutubeCommand("player:relativelySeek", 10)
+                            controlsTimer++
+                        }
+                    )
+                }
             }
         }
     }
