@@ -1,4 +1,16 @@
-<bitmap xmlns:android="http://schemas.android.com/apk/res/android"
-    android:src="@drawable/ic_launcher_art"
-    android:gravity="center"
-    android:filter="true" />
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#FF5A00"
+        android:pathData="M30,20 H78 Q88,20 88,30 V78 Q88,88 78,88 H30 Q20,88 20,78 V30 Q20,20 30,20 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M34,29 H58 C71,29 78,36 78,48 C78,58 72,64 63,67 L80,84 H62 L48,68 H45 V84 H34 Z M45,41 V56 H57 C63,56 66,53 66,48 C66,43 63,41 57,41 Z" />
+    <path
+        android:fillColor="#FFB000"
+        android:pathData="M61,62 L80,84 H65 L53,69 Z" />
+</vector>

@@ -39,6 +39,8 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -141,10 +143,10 @@ private fun RenTvScreen(
     var webView by remember { mutableStateOf<WebView?>(null) }
     var controlsVisible by remember { mutableStateOf(false) }
     var selectedControl by remember { mutableStateOf("pause") }
-    var qualityMode by remember { mutableStateOf(false) }
+    var qualityMenuExpanded by remember { mutableStateOf(false) }
     val qualityOptions = listOf("Авто" to "auto", "1080p" to "1080", "720p" to "720", "480p" to "480", "360p" to "360")
     var qualityIndex by remember { mutableStateOf(0) }
-    var activeQuality by remember { mutableStateOf("auto") }
+    var selectedQuality by remember { mutableStateOf("Авто") }
     var interactionToken by remember { mutableStateOf(0) }
     var isPaused by remember { mutableStateOf(false) }
     var isLoading by remember { mutableStateOf(true) }
@@ -181,33 +183,34 @@ private fun RenTvScreen(
     }
 
     fun openOfficialQualityMenu() {
-        qualityIndex = qualityOptions.indexOfFirst { it.second == activeQuality }.coerceAtLeast(0)
-        qualityMode = true
-        controlsVisible = false
-        interactionToken++
+        qualityIndex = qualityOptions.indexOfFirst { it.first == selectedQuality }.coerceAtLeast(0)
+        qualityMenuExpanded = true
+        revealControls()
     }
 
     fun applySelectedQuality() {
         val selected = qualityOptions[qualityIndex]
-        activeQuality = selected.second
+        selectedQuality = selected.first
         val safeQuality = selected.second
         webView?.evaluateJavascript(
             "window.setRenQuality && window.setRenQuality('$safeQuality');",
             null
         )
-        qualityMode = false
+        qualityMenuExpanded = false
         revealControls()
     }
 
     fun handleRemoteKey(keyCode: Int): Boolean {
-        if (qualityMode) {
+        if (qualityMenuExpanded) {
             return when (keyCode) {
                 KeyEvent.KEYCODE_DPAD_UP -> {
                     qualityIndex = (qualityIndex - 1 + qualityOptions.size) % qualityOptions.size
+                    revealControls()
                     true
                 }
                 KeyEvent.KEYCODE_DPAD_DOWN -> {
                     qualityIndex = (qualityIndex + 1) % qualityOptions.size
+                    revealControls()
                     true
                 }
                 KeyEvent.KEYCODE_DPAD_CENTER,
@@ -220,7 +223,7 @@ private fun RenTvScreen(
                 }
                 KeyEvent.KEYCODE_BACK,
                 KeyEvent.KEYCODE_ESCAPE -> {
-                    qualityMode = false
+                    qualityMenuExpanded = false
                     revealControls()
                     true
                 }
@@ -285,8 +288,8 @@ private fun RenTvScreen(
         onDispose { onRemoteKeyHandler(null) }
     }
 
-    LaunchedEffect(controlsVisible, interactionToken, qualityMode) {
-        if (controlsVisible && !qualityMode) {
+    LaunchedEffect(controlsVisible, interactionToken, qualityMenuExpanded) {
+        if (controlsVisible && !qualityMenuExpanded) {
             delay(5_000)
             controlsVisible = false
         }
@@ -484,38 +487,66 @@ private fun RenTvScreen(
                             letterSpacing = 1.1.sp
                         )
                         Spacer(Modifier.weight(1f))
-                        Surface(
-                            modifier = Modifier.border(
-                                width = if (selectedControl == "quality") 3.dp else 1.dp,
-                                color = Color.White.copy(
-                                    alpha = if (selectedControl == "quality") 0.96f else 0.18f
+                        Box {
+                            Surface(
+                                modifier = Modifier.border(
+                                    width = if (selectedControl == "quality") 2.5.dp else 1.dp,
+                                    color = Color.White.copy(
+                                        alpha = if (selectedControl == "quality") 0.95f else 0.16f
+                                    ),
+                                    shape = RoundedCornerShape(24.dp)
                                 ),
+                                onClick = {
+                                    selectedControl = "quality"
+                                    openOfficialQualityMenu()
+                                },
+                                color = Color(0xCC20242D),
                                 shape = RoundedCornerShape(24.dp)
-                            ),
-                            onClick = {
-                                selectedControl = "quality"
-                                openOfficialQualityMenu()
-                            },
-                            color = Color(0xCC25211F),
-                            shape = RoundedCornerShape(24.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 11.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Icon(
-                                    imageVector = Icons.Default.Settings,
-                                    contentDescription = "Качество",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(19.dp)
-                                )
-                                Text(
-                                    text = "Качество",
-                                    color = Color.White,
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.SemiBold
-                                )
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 15.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Settings,
+                                        contentDescription = "Качество",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Text(
+                                        text = selectedQuality,
+                                        color = Color.White,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            }
+                            DropdownMenu(
+                                expanded = qualityMenuExpanded,
+                                onDismissRequest = {
+                                    qualityMenuExpanded = false
+                                    revealControls()
+                                }
+                            ) {
+                                qualityOptions.forEachIndexed { index, option ->
+                                    DropdownMenuItem(
+                                        modifier = Modifier.background(
+                                            if (index == qualityIndex) Color(0x33FF5A00) else Color.Transparent,
+                                            RoundedCornerShape(8.dp)
+                                        ),
+                                        text = {
+                                            Text(
+                                                text = option.first,
+                                                fontWeight = if (index == qualityIndex) FontWeight.Bold else FontWeight.Normal
+                                            )
+                                        },
+                                        onClick = {
+                                            qualityIndex = index
+                                            applySelectedQuality()
+                                        }
+                                    )
+                                }
                             }
                         }
                     }
@@ -547,41 +578,6 @@ private fun RenTvScreen(
                             modifier = Modifier.size(50.dp)
                         )
                     }
-                }
-            }
-        }
-
-        if (qualityMode) {
-            Surface(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = 22.dp),
-                color = Color(0xE8171717),
-                shape = RoundedCornerShape(14.dp)
-            ) {
-                Column(
-                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 13.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Text("Качество RUTUBE", color = Color.White, fontWeight = FontWeight.Bold)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        qualityOptions.forEachIndexed { index, option ->
-                            Surface(
-                                color = if (index == qualityIndex) Color(0xFFFF5A00) else Color(0xFF353535),
-                                shape = RoundedCornerShape(8.dp)
-                            ) {
-                                Text(
-                                    text = option.first,
-                                    color = Color.White,
-                                    fontSize = 14.sp,
-                                    fontWeight = if (index == qualityIndex) FontWeight.Bold else FontWeight.Medium,
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
-                                )
-                            }
-                        }
-                    }
-                    Text("↑ / ↓ — выбрать   OK — применить   BACK — назад", color = Color.LightGray, fontSize = 12.sp)
                 }
             }
         }
