@@ -6,4 +6,4 @@ dependencyResolutionManagement {
     repositories { google(); mavenCentral() }
 }
 rootProject.name = "SolovievLiveTV"
-include(":app")
+include(":app", ":app-rentv")

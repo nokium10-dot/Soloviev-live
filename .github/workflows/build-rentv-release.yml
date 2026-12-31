@@ -1,0 +1,122 @@
+name: Build REN TV Live Box APK
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "app-rentv/**"
+      - "settings.gradle.kts"
+      - ".github/workflows/build-rentv-release.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: rentv-android-build
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+
+      - name: Install Android API 37.2
+        run: sdkmanager "platforms;android-37.2" "build-tools;36.0.0"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.6.0"
+
+      - name: Restore persistent APK signing key
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: soloviev-live-app-signing-key-v1
+
+      - name: Prepare stable signing key
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/.android"
+          if [ ! -s "$HOME/.android/debug.keystore" ]; then
+            keytool -genkeypair -v -keystore "$HOME/.android/debug.keystore" \
+              -storepass android -alias androiddebugkey -keypass android \
+              -dname "CN=REN TV Live Box,O=REN TV Live,C=US" \
+              -keyalg RSA -keysize 2048 -validity 10000
+          fi
+          keytool -list -keystore "$HOME/.android/debug.keystore" \
+            -storepass android -alias androiddebugkey >/dev/null
+
+      - name: Build debug and signed release APKs
+        run: gradle --no-daemon :app-rentv:assembleDebug :app-rentv:assembleRelease --stacktrace
+
+      - name: Verify and prepare APKs
+        shell: bash
+        run: |
+          set -euo pipefail
+          DEBUG_APK="app-rentv/build/outputs/apk/debug/app-rentv-debug.apk"
+          RELEASE_APK="app-rentv/build/outputs/apk/release/app-rentv-release.apk"
+          test -s "$DEBUG_APK"
+          test -s "$RELEASE_APK"
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
+          test -x "$APKSIGNER"
+          "$APKSIGNER" verify --verbose "$RELEASE_APK"
+          mkdir -p output
+          cp "$RELEASE_APK" "output/RENTVLiveBox-v1.0.0.apk"
+          cp "$DEBUG_APK" "output/RENTVLiveBox-v1.0.0-debug.apk"
+          sha256sum "output/RENTVLiveBox-v1.0.0.apk" | tee output/SHA256SUMS.txt
+
+      - name: Upload signed Release APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: RENTVLiveBox-release-v1.0.0
+          path: |
+            output/RENTVLiveBox-v1.0.0.apk
+            output/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload Debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: RENTVLiveBox-debug-v1.0.0
+          path: output/RENTVLiveBox-v1.0.0-debug.apk
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Publish GitHub Release
+        if: github.event_name == 'push' && startsWith(github.event.head_commit.message, '[release]')
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: rentv-v1.0.0
+          name: REN TV Live Box 1.0.0
+          draft: false
+          prerelease: false
+          files: |
+            output/RENTVLiveBox-v1.0.0.apk
+            output/SHA256SUMS.txt
+          body: |
+            ## REN TV Live Box 1.0.0
+
+            - Opens the official REN TV live page in a full-screen Android TV WebView.
+            - Landscape, keep-screen-on, tap-to-show controls, and 5-second auto-hide.
+            - Xiaomi Mi Box 4 remote: Up selects quality, Down selects pause, OK confirms.
+            - Pause/play commands are sent to the official page/player; quality selection opens the official player's own quality controls.
+            - Separate application ID: tv.rentv.live.box4.
+            - New REN TV orange/black launcher icon.
+            - Stream access and available quality depend on the official REN TV player and regional availability.
