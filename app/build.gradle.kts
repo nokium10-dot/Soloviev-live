@@ -2,11 +2,6 @@ plugins {
     id("com.android.application")
 }
 
-val releaseStoreFile = System.getenv("SOLTV_STORE_FILE")
-val releaseStorePassword = System.getenv("SOLTV_STORE_PASSWORD")
-val releaseKeyAlias = System.getenv("SOLTV_KEY_ALIAS")
-val releaseKeyPassword = System.getenv("SOLTV_KEY_PASSWORD")
-
 android {
     namespace = "tv.soloviev.live"
     compileSdk = 37
@@ -19,30 +14,16 @@ android {
         versionName = "1.0.0"
     }
 
-    signingConfigs {
-        if (!releaseStoreFile.isNullOrBlank()) {
-            create("persistentRelease") {
-                storeFile = file(releaseStoreFile)
-                storePassword = releaseStorePassword
-                keyAlias = releaseKeyAlias
-                keyPassword = releaseKeyPassword
-            }
-        }
-    }
-
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
 
     buildTypes {
-        debug {
-            // Standard Android debug key; independent from the release identity.
-        }
+        debug {}
         release {
-            if (!releaseStoreFile.isNullOrBlank()) {
-                signingConfig = signingConfigs.getByName("persistentRelease")
-            }
+            // Use the same preserved app-local signing identity for install-over updates.
+            signingConfig = signingConfigs.getByName("debug")
             isMinifyEnabled = false
         }
     }
