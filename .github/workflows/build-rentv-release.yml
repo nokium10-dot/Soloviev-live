@@ -77,16 +77,16 @@ jobs:
           test -x "$APKSIGNER"
           "$APKSIGNER" verify --verbose "$RELEASE_APK"
           mkdir -p output
-          cp "$RELEASE_APK" "output/RENTVLiveBox-v1.0.0.apk"
-          cp "$DEBUG_APK" "output/RENTVLiveBox-v1.0.0-debug.apk"
-          sha256sum "output/RENTVLiveBox-v1.0.0.apk" | tee output/SHA256SUMS.txt
+          cp "$RELEASE_APK" "output/RENTVLiveBox-v1.0.1.apk"
+          cp "$DEBUG_APK" "output/RENTVLiveBox-v1.0.1-debug.apk"
+          sha256sum "output/RENTVLiveBox-v1.0.1.apk" | tee output/SHA256SUMS.txt
 
       - name: Upload signed Release APK
         uses: actions/upload-artifact@v4
         with:
-          name: RENTVLiveBox-release-v1.0.0
+          name: RENTVLiveBox-release-v1.0.1
           path: |
-            output/RENTVLiveBox-v1.0.0.apk
+            output/RENTVLiveBox-v1.0.1.apk
             output/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 30
@@ -94,26 +94,27 @@ jobs:
       - name: Upload Debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: RENTVLiveBox-debug-v1.0.0
-          path: output/RENTVLiveBox-v1.0.0-debug.apk
+          name: RENTVLiveBox-debug-v1.0.1
+          path: output/RENTVLiveBox-v1.0.1-debug.apk
           if-no-files-found: error
           retention-days: 7
 
       - name: Publish GitHub Release
-        if: github.event_name == 'push' && startsWith(github.event.head_commit.message, '[release]')
+        if: github.event_name == 'push' && startsWith(github.event.head_commit.message, '[rentv-release]')
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: rentv-v1.0.0
-          name: REN TV Live Box 1.0.0
+          tag_name: rentv-v1.0.1
+          name: REN TV Live Box 1.0.1
           draft: false
           prerelease: false
           files: |
-            output/RENTVLiveBox-v1.0.0.apk
+            output/RENTVLiveBox-v1.0.1.apk
             output/SHA256SUMS.txt
           body: |
-            ## REN TV Live Box 1.0.0
+            ## REN TV Live Box 1.0.1
 
             - Opens the official REN TV live page in a full-screen Android TV WebView.
+            - Automatically dismisses the cookie-consent banner, including when it appears after initial page load.
             - Landscape, keep-screen-on, tap-to-show controls, and 5-second auto-hide.
             - Xiaomi Mi Box 4 remote: Up selects quality, Down selects pause, OK confirms.
             - Pause/play commands are sent to the official page/player; quality selection opens the official player's own quality controls.
