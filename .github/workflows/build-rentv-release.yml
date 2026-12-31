@@ -117,7 +117,7 @@ jobs:
             - Minimal app controls only: center pause/resume and a quality selector in the upper corner.
             - Uses the official REN TV live broadcast on the verified REN TV RUTUBE channel.
             - Quality choices are populated from the embedded player's qualityList event and applied with player:changeQuality.
-- RUTUBE embed starts with audio enabled via autostartmute=false, then unmute/full-volume commands are sent after player:ready.
+            - RUTUBE embed starts with audio enabled via autostartmute=false, then unmute/full-volume commands are sent after player:ready.
             - Playback commands are queued until the RUTUBE iframe is ready; the pause button follows player:changeState rather than only flipping local UI state.
             - Landscape playback; Mi Box remote: Up opens quality, Down toggles playback, OK confirms.
             - Separate application ID remains tv.rentv.live.box4.
