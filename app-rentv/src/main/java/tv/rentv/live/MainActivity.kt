@@ -162,20 +162,20 @@ private fun RenTvScreen(
         val command = if (playing) "player:play" else "player:pause"
         val script = """
             (function() {
-                var command = '$command';
-                document.querySelectorAll('video').forEach(function(video) {
-                    try {
-                        if (command === 'player:pause') video.pause();
-                        else {
-                            var result = video.play();
-                            if (result && result.catch) result.catch(function(){});
-                        }
-                    } catch (e) {}
-                });
-                var message = JSON.stringify({type: command, data: {}});
-                document.querySelectorAll('iframe').forEach(function(frame) {
-                    try { frame.contentWindow.postMessage(message, '*'); } catch (e) {}
-                });
+                if (typeof window.renPlayerCommand === 'function') {
+                    window.renPlayerCommand('$command', {});
+                    if ('$command' === 'player:play') {
+                        window.renPlayerCommand('player:unMute', {});
+                        window.renPlayerCommand('player:setVolume', {volume: 1});
+                    }
+                    return;
+                }
+                var frame = document.getElementById('renRutubePlayer');
+                if (frame && frame.contentWindow) {
+                    frame.contentWindow.postMessage(
+                        JSON.stringify({type:'$command', data:{}}), '*'
+                    );
+                }
             })();
         """.trimIndent()
         webView?.evaluateJavascript(script, null)
@@ -324,33 +324,7 @@ private fun RenTvScreen(
                             super.onPageFinished(view, url)
                             isLoading = false
                             pageError = false
-                            val readyAndAutoplayScript = """
-                                (function() {
-                                    if (window.__renRutubeAutoplayWatch) return;
-                                    window.__renRutubeAutoplayWatch = true;
-                                    var frame = document.getElementById('renRutubePlayer');
-                                    if (!frame) return;
-                                    function sendPlay() {
-                                        try {
-                                            frame.contentWindow.postMessage(
-                                                JSON.stringify({type:'player:play', data:{}}), '*'
-                                            );
-                                        } catch (e) {}
-                                    }
-                                    window.addEventListener('message', function(event) {
-                                        var message = event.data;
-                                        try {
-                                            if (typeof message === 'string') message = JSON.parse(message);
-                                        } catch (e) {}
-                                        if (message && message.type === 'player:ready') {
-                                            setTimeout(sendPlay, 250);
-                                        }
-                                    });
-                                    setTimeout(sendPlay, 1200);
-                                    setTimeout(sendPlay, 3200);
-                                })();
-                            """.trimIndent()
-                            evaluateJavascript(readyAndAutoplayScript, null)
+                            // Player API commands are queued by the page bridge until player:ready.
                         }
 
                         override fun onReceivedError(
@@ -407,23 +381,57 @@ private fun RenTvScreen(
                             <script>
                                 (function() {
                                     var frame = document.getElementById('renRutubePlayer');
+                                    var playerReady = false;
+                                    var pendingCommands = [];
+
+                                    function postToPlayer(type, data) {
+                                        if (!frame || !frame.contentWindow) return;
+                                        try {
+                                            frame.contentWindow.postMessage(
+                                                JSON.stringify({type: type, data: data || {}}), '*'
+                                            );
+                                        } catch (e) {}
+                                    }
+
+                                    window.renPlayerCommand = function(type, data) {
+                                        var command = {type: type, data: data || {}};
+                                        if (!playerReady) {
+                                            pendingCommands.push(command);
+                                            return;
+                                        }
+                                        postToPlayer(command.type, command.data);
+                                    };
+
                                     window.setRenQuality = function(quality) {
                                         var base = 'https://rutube.ru/play/embed/54395b96ad1a7b49966f46a6eee370a4';
                                         var params = 'autostartmute=false&autoplay=true&skinColor=ff5a00&q=' +
                                             encodeURIComponent(quality);
+                                        playerReady = false;
                                         frame.src = base + '?' + params;
                                     };
+
                                     window.addEventListener('message', function(event) {
                                         var message = event.data;
                                         try {
                                             if (typeof message === 'string') message = JSON.parse(message);
-                                        } catch (e) {}
-                                        if (message && message.type === 'player:ready') {
-                                            try {
-                                                frame.contentWindow.postMessage(
-                                                    JSON.stringify({type:'player:play', data:{}}), '*'
-                                                );
-                                            } catch (e) {}
+                                        } catch (e) {
+                                            return;
+                                        }
+                                        if (!message || typeof message.type !== 'string') return;
+
+                                        if (message.type === 'player:ready') {
+                                            playerReady = true;
+                                            postToPlayer('player:unMute', {});
+                                            postToPlayer('player:setVolume', {volume: 1});
+
+                                            if (pendingCommands.length === 0) {
+                                                postToPlayer('player:play', {});
+                                            } else {
+                                                var queued = pendingCommands.splice(0);
+                                                queued.forEach(function(command) {
+                                                    postToPlayer(command.type, command.data);
+                                                });
+                                            }
                                         }
                                     });
                                 })();
