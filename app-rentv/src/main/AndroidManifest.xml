@@ -10,14 +10,14 @@
         android:label="РЕН ТВ Live"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
-        android:banner="@drawable/tv_banner_wide"
+        android:banner="@drawable/tv_banner"
         android:theme="@style/AppTheme"
         android:resizeableActivity="true"
         android:usesCleartextTraffic="false"
         android:supportsRtl="true">
         <activity
             android:name=".MainActivity"
-            android:banner="@drawable/tv_banner_wide"
+            android:banner="@drawable/tv_banner"
             android:screenOrientation="landscape"
             android:configChanges="orientation|screenSize|keyboardHidden|smallestScreenSize|screenLayout"
             android:exported="true">

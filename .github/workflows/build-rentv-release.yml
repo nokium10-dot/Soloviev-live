@@ -122,5 +122,5 @@ jobs:
             - Controls auto-hide after 5 seconds; pause button remains large and translucent.
             - Separate application ID: tv.rentv.live.box4; installs alongside Soloviev Live.
             - Swipe left hides the on-screen controls; tap or remote input reveals them again.
-            - Adaptive phone launcher icon uses a centered vector mark; Android TV uses the newly generated wide 16:9 РЕН ТВ LIVE artwork as its dedicated launcher banner, with the Leanback launcher category.
+            - Adaptive phone launcher icon uses a centered vector mark; Android TV uses a dedicated crisp 16:9 vector REN TV LIVE banner; phones use the separate adaptive launcher icon.
             - Availability depends on the publisher continuing to provide the live stream.
