@@ -78,9 +78,12 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 
-private const val VK_API_URL = "https://api.live.vkvideo.ru/v1/blog/solovievlive/public_video_stream"
-private const val VK_CHANNEL_REFERER = "https://live.vkvideo.ru/solovievlive"
-private const val VK_EMBED_URL = "https://live.vkvideo.ru/app/embed/solovievlive?autoplay=true"
+private const val RUTUBE_VIDEO_ID = "c9b87c0b00cfff9b37f95b9c8e4eed42"
+private const val RUTUBE_LIVE_URL = "https://rutube.ru/live/video/c9b87c0b00cfff9b37f95b9c8e4eed42/"
+private const val RUTUBE_EMBED_URL = "https://rutube.ru/play/embed/c9b87c0b00cfff9b37f95b9c8e4eed42?autoplay=true&skinColor=000000&q=720"
+private const val RUTUBE_OPTIONS_URL = "https://rutube.ru/api/play/options/c9b87c0b00cfff9b37f95b9c8e4eed42/?format=json&no_404=true&mq=all&pver=v2&client=wdp&av1=1&ac_client=web&referer=https%3A%2F%2Frutube.ru%2Flive%2Fvideo%2Fc9b87c0b00cfff9b37f95b9c8e4eed42%2F"
+private const val RUTUBE_ORIGIN = "https://rutube.ru"
+private const val PLAYER_USER_AGENT = "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
 
 private data class VideoQuality(
     val label: String,
@@ -155,8 +158,8 @@ private fun LiveScreen(
             .setAllowCrossProtocolRedirects(true)
             .setDefaultRequestProperties(
                 mapOf(
-                    "Referer" to VK_CHANNEL_REFERER,
-                    "Origin" to "https://live.vkvideo.ru",
+                    "Referer" to RUTUBE_LIVE_URL,
+                    "Origin" to RUTUBE_ORIGIN,
                     "User-Agent" to "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36"
                 )
             )
@@ -254,7 +257,7 @@ private fun LiveScreen(
                         CookieManager.getInstance().setAcceptCookie(true)
                         CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
                         onWebViewCreated(this)
-                        loadUrl(VK_EMBED_URL)
+                        loadUrl(RUTUBE_LIVE_URL)
                     }
                 },
                 update = {}
@@ -438,7 +441,7 @@ private fun LiveScreen(
                     strokeWidth = 3.dp
                 )
                 Text(
-                    text = "Подключаем эфир VK Видео Live…",
+                    text = "Подключаем эфир RUTUBE…",
                     color = Color.White,
                     fontSize = 14.sp
                 )
@@ -448,45 +451,48 @@ private fun LiveScreen(
 }
 
 private fun fetchLiveHlsUrl(): String {
-    val connection = URL(VK_API_URL).openConnection() as HttpURLConnection
+    val connection = URL(RUTUBE_OPTIONS_URL).openConnection() as HttpURLConnection
     connection.requestMethod = "GET"
-    connection.connectTimeout = 18_000
-    connection.readTimeout = 18_000
-    connection.setRequestProperty("Accept", "application/json")
-    connection.setRequestProperty("Referer", VK_CHANNEL_REFERER)
-    connection.setRequestProperty("Origin", "https://live.vkvideo.ru")
-    connection.setRequestProperty(
-        "User-Agent",
-        "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36"
-    )
+    connection.instanceFollowRedirects = true
+    connection.connectTimeout = 20_000
+    connection.readTimeout = 25_000
+    connection.setRequestProperty("Accept", "application/json, text/plain, */*")
+    connection.setRequestProperty("Referer", RUTUBE_LIVE_URL)
+    connection.setRequestProperty("Origin", RUTUBE_ORIGIN)
+    connection.setRequestProperty("User-Agent", PLAYER_USER_AGENT)
+    connection.setRequestProperty("Accept-Language", "ru-RU,ru;q=0.9,en-US;q=0.8")
 
     try {
         val code = connection.responseCode
         val bodyStream = if (code in 200..299) connection.inputStream else connection.errorStream
         val body = bodyStream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
         if (code !in 200..299) {
-            throw IllegalStateException("VK API returned HTTP $code")
+            throw IllegalStateException("RUTUBE options API returned HTTP $code")
         }
 
         val root = JSONObject(body)
-        val data = root.optJSONArray("data")
-            ?: throw IllegalStateException("VK API did not return stream data")
 
-        val preferredTypes = listOf("live_hls", "live_playback_hls", "live_ondemand_hls")
-        for (preferredType in preferredTypes) {
-            for (i in 0 until data.length()) {
-                val playerUrls = data.optJSONObject(i)?.optJSONArray("playerUrls") ?: continue
-                for (j in 0 until playerUrls.length()) {
-                    val item = playerUrls.optJSONObject(j) ?: continue
-                    val type = item.optString("type")
-                    val streamUrl = item.optString("url")
-                    if (type == preferredType && streamUrl.startsWith("https://")) {
-                        return streamUrl
-                    }
-                }
+        // RUTUBE live manifests are returned under live_streams.hls[].url.
+        val hls = root.optJSONObject("live_streams")?.optJSONArray("hls")
+        if (hls != null) {
+            for (i in 0 until hls.length()) {
+                val url = hls.optJSONObject(i)?.optString("url").orEmpty()
+                if (url.startsWith("https://")) return url
+                if (url.startsWith("//")) return "https:$url"
             }
         }
-        throw IllegalStateException("VK API did not provide an HLS stream")
+
+        // Keep support for the balancer format used by some RUTUBE player responses.
+        val balancer = root.optJSONObject("video_balancer")
+        val balancerUrl = balancer?.optString("m3u8").orEmpty()
+        if (balancerUrl.startsWith("https://")) return balancerUrl
+
+        val detail = root.optJSONObject("detail")
+        val reason = detail?.optString("type").orEmpty()
+        throw IllegalStateException(
+            if (reason.isNotBlank()) "RUTUBE did not return a live HLS stream: $reason"
+            else "RUTUBE did not return live_streams.hls"
+        )
     } finally {
         connection.disconnect()
     }
@@ -501,9 +507,9 @@ private fun extractVideoQualities(tracks: Tracks): List<VideoQuality> {
             val format = group.getTrackFormat(index)
             val height = format.height
             val label = when {
-                height > 0 -> "\${height}p"
-                format.bitrate > 0 -> "\${format.bitrate / 1000} кбит/с"
-                else -> "Поток \${index + 1}"
+                height > 0 -> "${height}p"
+                format.bitrate > 0 -> "${format.bitrate / 1000} кбит/с"
+                else -> "Поток ${index + 1}"
             }
             result += VideoQuality(label, group.mediaTrackGroup, index, height)
         }
