@@ -7,8 +7,10 @@ import android.os.Looper
 import android.view.KeyEvent
 import android.view.View
 import android.view.WindowManager
+import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
+import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.ComponentActivity
@@ -115,7 +117,9 @@ private fun RenTvPlayerScreen() {
         </style></head><body>
         <iframe id="rentv-player"
           src="https://rutube.ru/play/embed/54395b96ad1a7b49966f46a6eee370a4?autoplay=true&autostartmute=false&q=auto&skinColor=ffffff"
-          allow="autoplay; fullscreen; picture-in-picture" allowfullscreen frameborder="0"></iframe>
+          title="Прямой эфир РЕН ТВ"
+          allow="clipboard-write; autoplay; encrypted-media; fullscreen; picture-in-picture"
+          allowfullscreen webkitallowfullscreen mozallowfullscreen frameborder="0"></iframe>
         <script>
         var rutubeFrameReady = false;
         var rutubeCommands = window.__rutubeAndroidQueue || [];
@@ -194,6 +198,15 @@ private fun RenTvPlayerScreen() {
     }
 
     LaunchedEffect(Unit) { runCatching { focusRequester.requestFocus() } }
+    LaunchedEffect(isPlayerReady, playerError) {
+        if (!isPlayerReady && playerError == null) {
+            delay(18_000)
+            if (!isPlayerReady && playerError == null) {
+                playerError = "Плеер RUTUBE не ответил. Проверь подключение и нажми «Повторить»."
+                controlsVisible = true
+            }
+        }
+    }
     LaunchedEffect(controlsVisible, interactionToken, qualityMenuExpanded) {
         if (controlsVisible && !qualityMenuExpanded) {
             delay(5_000)
@@ -246,10 +259,18 @@ private fun RenTvPlayerScreen() {
             factory = { viewContext ->
                 WebView(viewContext).apply {
                     setBackgroundColor(android.graphics.Color.BLACK)
+                    setLayerType(View.LAYER_TYPE_HARDWARE, null)
                     settings.javaScriptEnabled = true
                     settings.domStorageEnabled = true
+                    settings.loadsImagesAutomatically = true
                     settings.mediaPlaybackRequiresUserGesture = false
-                    settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                    settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                    settings.setSupportMultipleWindows(false)
+                    settings.useWideViewPort = true
+                    settings.loadWithOverviewMode = true
+                    settings.cacheMode = WebSettings.LOAD_DEFAULT
+                    CookieManager.getInstance().setAcceptCookie(true)
+                    CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
                     isFocusable = false
                     isFocusableInTouchMode = false
                     webChromeClient = WebChromeClient()
@@ -259,7 +280,11 @@ private fun RenTvPlayerScreen() {
                             request: android.webkit.WebResourceRequest,
                             error: android.webkit.WebResourceError
                         ) {
-                            if (request.isForMainFrame) playerError = "Ошибка загрузки плеера"
+                            val host = request.url.host.orEmpty()
+                            if (request.isForMainFrame || host.contains("rutube.ru", ignoreCase = true)) {
+                                playerError = "Не удалось загрузить плеер RUTUBE"
+                                controlsVisible = true
+                            }
                         }
                     }
                     addJavascriptInterface(bridge, "AndroidPlayer")
@@ -328,6 +353,23 @@ private fun RenTvPlayerScreen() {
             }
         }
 
+        if (!isPlayerReady && playerError == null) {
+            Column(
+                Modifier.align(Alignment.Center)
+                    .background(Color(0xB8000000), RoundedCornerShape(14.dp))
+                    .padding(horizontal = 22.dp, vertical = 18.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                CircularProgressIndicator(
+                    color = Color(0xFFFF5A00),
+                    modifier = Modifier.size(34.dp),
+                    strokeWidth = 3.dp
+                )
+                Text("Подключаем прямой эфир РЕН ТВ…", color = Color.White, fontSize = 14.sp)
+            }
+        }
+
         if (playerError != null) {
             Column(
                 Modifier.align(Alignment.Center).background(Color(0xD9000000), RoundedCornerShape(14.dp))
@@ -337,7 +379,13 @@ private fun RenTvPlayerScreen() {
             ) {
                 Text(playerError ?: "", color = Color.White, fontSize = 16.sp)
                 Surface(
-                    onClick = { playerError = null; webView?.reload(); revealControls() },
+                    onClick = {
+                        playerError = null
+                        isPlayerReady = false
+                        isPlaying = true
+                        webView?.reload()
+                        revealControls()
+                    },
                     color = Color(0xFFFF5A00), shape = RoundedCornerShape(9.dp)
                 ) {
                     Text("Повторить", color = Color.White, modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp))
