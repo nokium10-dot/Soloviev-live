@@ -41,8 +41,8 @@ jobs:
         shell: bash
         run: |
           set +e
-          URL="https://ad-hls-rentv.cdnvideo.ru/ren/smil:ren.smil/playlist.m3u8"
-          echo "Checking HLS manifest availability (this is diagnostic only)"
+          URL="http://tmptv.sunduk.tv/CH189/index.m3u8"
+          echo "Checking REN TV HD HLS playlist (diagnostic only)"
           curl --location --silent --show-error --max-time 20 \
             --user-agent "Mozilla/5.0 (Android TV)" \
             --dump-header /tmp/ren-tv-headers.txt \
@@ -132,9 +132,9 @@ jobs:
           body: |
             ## REN TV Live Box 1.4.0
 
-            - Replaces the website WebView with a native Android Media3 HLS player.
-            - The screen displays only the video, a pause/resume control and a quality selector; no REN.TV page, PREMIER header, programme guide or web navigation.
-            - Quality choices are built from the HLS stream's available video tracks; Auto is also available.
-            - Full-screen landscape playback with sound enabled and Android TV remote support (Down: pause/resume, Up: quality, OK: confirm).
+            - Native full-screen Android Media3 HLS player; no REN.TV/PREMIER website, navigation, headers or programme guide are displayed.
+            - Minimal controls only: center pause/resume and a quality selector in the upper corner.
+            - Available quality choices are read from the HLS video tracks; Auto is supported.
+            - Landscape playback with sound enabled; Mi Box remote: Up opens quality, Down toggles playback, OK confirms.
+            - Uses the REN TV HD stream URL currently listed in the iptv-org community stream catalogue. This is a third-party relay, not an official REN TV domain, and availability/rights may vary.
             - Separate application ID remains tv.rentv.live.box4; update installs over REN TV Live Box 1.3.x.
-            - Uses the REN TV-labelled CDNVideo HLS playlist. Availability and regional access are controlled by the stream provider.
