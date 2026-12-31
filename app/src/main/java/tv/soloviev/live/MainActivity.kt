@@ -277,8 +277,7 @@ private fun LiveScreen(
                 true
             }
 
-            KeyEvent.KEYCODE_DPAD_UP,
-            KeyEvent.KEYCODE_DPAD_LEFT -> {
+            KeyEvent.KEYCODE_DPAD_UP -> {
                 if (qualityMenuExpanded) false
                 else {
                     selectedControl = "quality"
@@ -287,8 +286,7 @@ private fun LiveScreen(
                 }
             }
 
-            KeyEvent.KEYCODE_DPAD_DOWN,
-            KeyEvent.KEYCODE_DPAD_RIGHT -> {
+            KeyEvent.KEYCODE_DPAD_DOWN -> {
                 if (qualityMenuExpanded) false
                 else {
                     selectedControl = "pause"
@@ -296,6 +294,9 @@ private fun LiveScreen(
                     true
                 }
             }
+
+            KeyEvent.KEYCODE_DPAD_LEFT,
+            KeyEvent.KEYCODE_DPAD_RIGHT -> false
 
             KeyEvent.KEYCODE_BACK,
             KeyEvent.KEYCODE_ESCAPE -> {
