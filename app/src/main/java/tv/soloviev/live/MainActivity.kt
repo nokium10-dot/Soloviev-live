@@ -48,15 +48,12 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.border
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.focusable
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
@@ -194,12 +191,7 @@ private fun LiveScreen(
     var qualities by remember { mutableStateOf(emptyList<VideoQuality>()) }
     var embeddedWebView by remember { mutableStateOf<WebView?>(null) }
     var fallbackPaused by remember { mutableStateOf(false) }
-    var pauseButtonFocused by remember { mutableStateOf(false) }
-    var qualityButtonFocused by remember { mutableStateOf(false) }
-    var preferQualityFocus by remember { mutableStateOf(false) }
-    val rootFocusRequester = remember { FocusRequester() }
-    val pauseFocusRequester = remember { FocusRequester() }
-    val qualityFocusRequester = remember { FocusRequester() }
+    var selectedControl by remember { mutableStateOf("pause") }
 
     fun revealControls() {
         controlsVisible = true
@@ -240,9 +232,8 @@ private fun LiveScreen(
             KeyEvent.KEYCODE_BUTTON_A,
             KeyEvent.KEYCODE_BUTTON_SELECT,
             KeyEvent.KEYCODE_SPACE -> {
-                if (qualityMenuExpanded) {
-                    false
-                } else {
+                if (qualityMenuExpanded) false
+                else {
                     val playing = if (useEmbedFallback) !fallbackPaused else player.isPlaying
                     setPlayback(!playing)
                     true
@@ -252,8 +243,11 @@ private fun LiveScreen(
             KeyEvent.KEYCODE_DPAD_CENTER,
             KeyEvent.KEYCODE_ENTER,
             KeyEvent.KEYCODE_NUMPAD_ENTER -> {
-                if (qualityMenuExpanded) {
-                    false
+                if (qualityMenuExpanded) false
+                else if (selectedControl == "quality") {
+                    qualityMenuExpanded = true
+                    revealControls()
+                    true
                 } else {
                     val playing = if (useEmbedFallback) !fallbackPaused else player.isPlaying
                     setPlayback(!playing)
@@ -283,63 +277,41 @@ private fun LiveScreen(
                 true
             }
 
-            KeyEvent.KEYCODE_DPAD_UP -> {
-                if (qualityMenuExpanded) {
-                    false
-                } else {
-                    revealControls()
-                    qualityMenuExpanded = true
-                    preferQualityFocus = true
-                    true
-                }
-            }
-
-            KeyEvent.KEYCODE_DPAD_DOWN -> {
-                if (qualityMenuExpanded) {
-                    false
-                } else {
-                    revealControls()
-                    qualityMenuExpanded = false
-                    preferQualityFocus = false
-                    true
-                }
-            }
-
+            KeyEvent.KEYCODE_DPAD_UP,
             KeyEvent.KEYCODE_DPAD_LEFT -> {
-                if (qualityMenuExpanded) {
-                    false
-                } else {
+                if (qualityMenuExpanded) false
+                else {
+                    selectedControl = "quality"
                     revealControls()
-                    if (!useEmbedFallback && player.isCurrentMediaItemSeekable) {
-                        player.seekBack()
-                    } else {
-                        qualityMenuExpanded = true
-                        preferQualityFocus = true
-                    }
                     true
                 }
             }
 
+            KeyEvent.KEYCODE_DPAD_DOWN,
             KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                if (qualityMenuExpanded) {
-                    false
-                } else {
+                if (qualityMenuExpanded) false
+                else {
+                    selectedControl = "pause"
                     revealControls()
-                    if (!useEmbedFallback && player.isCurrentMediaItemSeekable) {
-                        player.seekForward()
-                    } else {
-                        qualityMenuExpanded = false
-                        preferQualityFocus = false
-                    }
                     true
                 }
+            }
+
+            KeyEvent.KEYCODE_BACK,
+            KeyEvent.KEYCODE_ESCAPE -> {
+                if (qualityMenuExpanded) {
+                    qualityMenuExpanded = false
+                    selectedControl = "quality"
+                    revealControls()
+                    true
+                } else false
             }
 
             KeyEvent.KEYCODE_MENU,
             KeyEvent.KEYCODE_SETTINGS -> {
+                selectedControl = "quality"
                 revealControls()
                 qualityMenuExpanded = true
-                preferQualityFocus = true
                 true
             }
 
@@ -347,22 +319,12 @@ private fun LiveScreen(
         }
     }
 
-    LaunchedEffect(Unit) {
-        rootFocusRequester.requestFocus()
+    val latestRemoteKeyHandler = rememberUpdatedState<(Int) -> Boolean> { keyCode ->
+        handleRemoteKey(keyCode)
     }
 
-    LaunchedEffect(controlsVisible, qualityMenuExpanded, preferQualityFocus, interactionToken) {
-        if (controlsVisible) {
-            delay(100)
-            if (qualityMenuExpanded || preferQualityFocus) qualityFocusRequester.requestFocus()
-            else pauseFocusRequester.requestFocus()
-        } else {
-            rootFocusRequester.requestFocus()
-        }
-    }
-
-    DisposableEffect(player, useEmbedFallback) {
-        onRemoteKeyHandler { keyCode -> handleRemoteKey(keyCode) }
+    DisposableEffect(Unit) {
+        onRemoteKeyHandler { keyCode -> latestRemoteKeyHandler.value(keyCode) }
         onDispose { onRemoteKeyHandler(null) }
     }
 
@@ -464,8 +426,6 @@ private fun LiveScreen(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .focusRequester(rootFocusRequester)
-                .focusable()
                 .pointerInput(Unit) {
                     detectTapGestures { revealControls() }
                 }
@@ -510,15 +470,13 @@ private fun LiveScreen(
                             Box {
                                 Surface(
                                     modifier = Modifier
-                                        .focusRequester(qualityFocusRequester)
-                                        .onFocusChanged { qualityButtonFocused = it.isFocused }
-                                        .focusable()
                                         .border(
-                                            width = if (qualityButtonFocused) 2.dp else 1.dp,
-                                            color = Color.White.copy(alpha = if (qualityButtonFocused) 0.75f else 0.16f),
+                                            width = if (selectedControl == "quality") 2.5.dp else 1.dp,
+                                            color = Color.White.copy(alpha = if (selectedControl == "quality") 0.95f else 0.16f),
                                             shape = RoundedCornerShape(24.dp)
                                         ),
                                     onClick = {
+                                        selectedControl = "quality"
                                         qualityMenuExpanded = true
                                         revealControls()
                                     },
@@ -602,17 +560,17 @@ private fun LiveScreen(
                         modifier = Modifier
                             .align(Alignment.Center)
                             .size(112.dp)
-                            .focusRequester(pauseFocusRequester)
-                            .onFocusChanged { pauseButtonFocused = it.isFocused }
-                            .focusable()
                             .border(
-                                width = if (pauseButtonFocused) 2.dp else 1.dp,
-                                color = Color.White.copy(alpha = if (pauseButtonFocused) 0.78f else 0.18f),
+                                width = if (selectedControl == "pause") 3.dp else 1.dp,
+                                color = Color.White.copy(alpha = if (selectedControl == "pause") 0.96f else 0.18f),
                                 shape = CircleShape
                             ),
                         shape = CircleShape,
-                        color = if (pauseButtonFocused) Color(0x88616D7D) else Color(0x66434D5D),
-                        onClick = { setPlayback(if (useEmbedFallback) fallbackPaused else !player.isPlaying) }
+                        color = Color(0x66434D5D),
+                        onClick = {
+                            selectedControl = "pause"
+                            setPlayback(if (useEmbedFallback) fallbackPaused else !player.isPlaying)
+                        }
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
