@@ -104,14 +104,14 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: zvezda-v1.0.0
-          name: Звезда Live 1.7.0
+          name: Звезда Live 1.0.0
           draft: false
           prerelease: false
           files: |
             output/ZvezdaLive-v1.0.0.apk
             output/SHA256SUMS.txt
           body: |
-            ## Звезда Live 1.7.0
+            ## Звезда Live 1.0.0
 
             - Native full-screen Media3 / ExoPlayer. No WebView and no LimeHD/Federal website is shown.
             - Own native controls: center pause/resume and an upper-corner quality selector populated from HLS video tracks.
