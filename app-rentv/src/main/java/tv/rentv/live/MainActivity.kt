@@ -327,38 +327,80 @@ private fun RenTvScreen(
                             // The site can inject the banner after the initial page load, so observe DOM changes.
                             val cookieConsentScript = """
                                 (function() {
-                                    if (window.__renCookieAutoAcceptInstalled) return;
-                                    window.__renCookieAutoAcceptInstalled = true;
-                                    function acceptCookieNotice() {
-                                        var candidates = Array.from(document.querySelectorAll(
-                                            'button, [role="button"], input[type="button"], input[type="submit"], a'
+                                    if (window.__renCookieFixV2) return;
+                                    window.__renCookieFixV2 = true;
+
+                                    function cleanText(node) {
+                                        return ((node && (node.innerText || node.textContent || node.value)) || '')
+                                            .replace(/\\s+/g, ' ').trim().toLowerCase();
+                                    }
+
+                                    function acceptNotice() {
+                                        var nodes = Array.from(document.querySelectorAll(
+                                            'button, input[type="button"], input[type="submit"], [role="button"], a'
                                         ));
-                                        for (var i = 0; i < candidates.length; i++) {
-                                            var element = candidates[i];
-                                            var text = ((element.innerText || element.value || '') + ' ' +
-                                                (element.getAttribute('aria-label') || '') + ' ' +
-                                                (element.getAttribute('title') || '')).replace(/\\s+/g, ' ').trim().toLowerCase();
-                                            var rect = element.getBoundingClientRect();
-                                            var visible = rect.width > 0 && rect.height > 0 &&
-                                                getComputedStyle(element).visibility !== 'hidden' &&
-                                                getComputedStyle(element).display !== 'none';
-                                            if (visible && /^(понятно|принять|хорошо|согласен|accept|agree|ok)$/.test(text)) {
-                                                element.click();
+                                        for (var i = 0; i < nodes.length; i++) {
+                                            var node = nodes[i];
+                                            var label = cleanText(node) + ' ' +
+                                                cleanText(node.getAttribute('aria-label')) + ' ' +
+                                                cleanText(node.getAttribute('title'));
+                                            if (label.indexOf('понятно') !== -1 ||
+                                                label.indexOf('принять') !== -1 ||
+                                                label.indexOf('согласен') !== -1 ||
+                                                label.indexOf('accept') !== -1 ||
+                                                label.indexOf('agree') !== -1) {
+                                                try {
+                                                    node.click();
+                                                    node.dispatchEvent(new MouseEvent('click', {
+                                                        bubbles: true, cancelable: true, view: window
+                                                    }));
+                                                } catch (e) {}
                                                 return true;
                                             }
                                         }
+
+                                        // Some site versions render the consent card as a fixed overlay.
+                                        // If its button text is not exposed, dismiss only the cookie notice layer.
+                                        var blocks = Array.from(document.querySelectorAll('body *')).filter(function(el) {
+                                            if (!el || !el.getBoundingClientRect) return false;
+                                            var text = cleanText(el);
+                                            if (text.indexOf('cookie') === -1 && text.indexOf('файлы cookie') === -1) return false;
+                                            var rect = el.getBoundingClientRect();
+                                            var style = getComputedStyle(el);
+                                            return rect.width > innerWidth * 0.45 && rect.height > 55 &&
+                                                (style.position === 'fixed' || style.position === 'absolute') &&
+                                                style.display !== 'none' && style.visibility !== 'hidden';
+                                        });
+                                        if (blocks.length) {
+                                            blocks.sort(function(a,b) {
+                                                return a.getBoundingClientRect().width - b.getBoundingClientRect().width;
+                                            });
+                                            var layer = blocks[0];
+                                            layer.style.setProperty('display', 'none', 'important');
+                                            layer.style.setProperty('visibility', 'hidden', 'important');
+                                            return true;
+                                        }
                                         return false;
                                     }
-                                    acceptCookieNotice();
-                                    var observer = new MutationObserver(function() { acceptCookieNotice(); });
-                                    if (document.documentElement) {
-                                        observer.observe(document.documentElement, {childList: true, subtree: true, attributes: true});
+
+                                    function run() { try { acceptNotice(); } catch (e) {} }
+                                    run();
+                                    var observer = new MutationObserver(run);
+                                    function observe() {
+                                        if (document.documentElement) {
+                                            observer.observe(document.documentElement, {
+                                                childList: true, subtree: true, attributes: true
+                                            });
+                                        }
                                     }
+                                    observe();
+                                    window.addEventListener('load', run);
                                     var attempts = 0;
                                     var timer = setInterval(function() {
+                                        run();
                                         attempts++;
-                                        if (acceptCookieNotice() || attempts >= 30) clearInterval(timer);
-                                    }, 500);
+                                        if (attempts >= 90) clearInterval(timer);
+                                    }, 1000);
                                 })();
                             """.trimIndent()
                             evaluateJavascript(cookieConsentScript, null)
