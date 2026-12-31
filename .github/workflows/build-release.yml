@@ -45,7 +45,24 @@ jobs:
           path: ~/.android/debug.keystore
           key: soloviev-live-app-signing-key-v1
 
-      - name: Build debug APK (creates the signing key on first run)
+      - name: Create or restore stable app signing key
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/.android"
+          if [ ! -s "$HOME/.android/debug.keystore" ]; then
+            keytool -genkeypair -noprompt -v \\
+              -keystore "$HOME/.android/debug.keystore" \\
+              -storetype JKS \\
+              -storepass android \\
+              -keypass android \\
+              -alias androiddebugkey \\
+              -keyalg RSA -keysize 2048 -validity 10000 \\
+              -dname "CN=Android Debug, OU=Android, O=Android, C=US"
+          fi
+          keytool -list -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey >/dev/null
+
+      - name: Build debug APK
         run: gradle :app:assembleDebug --stacktrace
 
       - name: Build signed release APK
