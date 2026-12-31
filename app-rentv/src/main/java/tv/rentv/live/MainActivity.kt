@@ -5,28 +5,18 @@ import android.os.Bundle
 import android.view.KeyEvent
 import android.view.View
 import android.view.WindowManager
-import android.webkit.CookieManager
-import android.webkit.WebChromeClient
-import android.webkit.WebResourceRequest
-import android.webkit.WebSettings
-import android.webkit.WebView
-import android.webkit.WebViewClient
-import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -34,6 +24,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -42,48 +36,56 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.border
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.nativeKeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.platform.LocalContext
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.TrackGroup
+import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.common.Tracks
+import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.hls.HlsMediaSource
+import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.PlayerView
 import kotlinx.coroutines.delay
-import kotlin.math.abs
 
-private const val REN_LIVE_URL = "https://ren.tv/live"
+private const val REN_TV_STREAM = "https://ad-hls-rentv.cdnvideo.ru/ren/smil:ren.smil/playlist.m3u8"
+
+private data class QualityOption(
+    val label: String,
+    val trackGroup: TrackGroup? = null,
+    val trackIndex: Int? = null
+)
 
 class MainActivity : ComponentActivity() {
-    private var webView: WebView? = null
-    private var customView: View? = null
-    private var customViewCallback: WebChromeClient.CustomViewCallback? = null
-    private var keyHandler: ((Int) -> Boolean)? = null
-
-    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (event.action == KeyEvent.ACTION_DOWN && keyHandler?.invoke(event.keyCode) == true) {
-            return true
-        }
-        return super.dispatchKeyEvent(event)
-    }
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         applyImmersiveMode()
+
         setContent {
             MaterialTheme {
-                RenTvScreen(
-                    onWebViewCreated = { webView = it },
-                    onKeyHandlerChanged = { keyHandler = it }
-                )
+                RenTvPlayerScreen()
             }
         }
     }
@@ -100,165 +102,145 @@ class MainActivity : ComponentActivity() {
             )
     }
 
-    fun showCustomView(view: View, callback: WebChromeClient.CustomViewCallback) {
-        if (customView != null) {
-            callback.onCustomViewHidden()
-            return
-        }
-        customView = view
-        customViewCallback = callback
-        (window.decorView as FrameLayout).addView(
-            view,
-            FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT
-            )
-        )
-        view.bringToFront()
-        applyImmersiveMode()
-    }
-
-    fun hideCustomView() {
-        val view = customView ?: return
-        (window.decorView as FrameLayout).removeView(view)
-        customView = null
-        customViewCallback?.onCustomViewHidden()
-        customViewCallback = null
-        applyImmersiveMode()
-    }
-
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) applyImmersiveMode()
     }
-
-    @Suppress("DEPRECATION")
-    override fun onBackPressed() {
-        if (customView != null) hideCustomView()
-        else if (webView?.canGoBack() == true) webView?.goBack()
-        else super.onBackPressed()
-    }
-
-    override fun onPause() {
-        webView?.onPause()
-        super.onPause()
-    }
-
-    override fun onResume() {
-        super.onResume()
-        webView?.onResume()
-        applyImmersiveMode()
-    }
-
-    override fun onDestroy() {
-        hideCustomView()
-        webView?.apply {
-            stopLoading()
-            loadUrl("about:blank")
-            removeAllViews()
-            destroy()
-        }
-        webView = null
-        super.onDestroy()
-    }
 }
 
 @Composable
-private fun RenTvScreen(
-    onWebViewCreated: (WebView?) -> Unit,
-    onKeyHandlerChanged: (((Int) -> Boolean)?) -> Unit
-) {
-    var pageWebView by remember { mutableStateOf<WebView?>(null) }
-    var isLoading by remember { mutableStateOf(true) }
-    var pageError by remember { mutableStateOf(false) }
-    var controlsVisible by remember { mutableStateOf(false) }
-    var isPaused by remember { mutableStateOf(false) }
-    var interactionToken by remember { mutableStateOf(0) }
+private fun RenTvPlayerScreen() {
+    val context = LocalContext.current
+    val focusRequester = remember { FocusRequester() }
+
+    val player = remember {
+        val httpFactory = DefaultHttpDataSource.Factory()
+            .setUserAgent("Mozilla/5.0 (Linux; Android TV) REN-TV-Live-Box/1.4")
+            .setAllowCrossProtocolRedirects(true)
+            .setConnectTimeoutMs(15_000)
+            .setReadTimeoutMs(20_000)
+
+        val mediaSourceFactory = HlsMediaSource.Factory(httpFactory)
+
+        ExoPlayer.Builder(context)
+            .setMediaSourceFactory(mediaSourceFactory)
+            .build()
+            .apply {
+                volume = 1f
+                setMediaItem(
+                    MediaItem.Builder()
+                        .setUri(REN_TV_STREAM)
+                        .setMimeType("application/x-mpegURL")
+                        .build()
+                )
+                prepare()
+                playWhenReady = true
+            }
+    }
+
+    var playbackState by remember { mutableIntStateOf(player.playbackState) }
+    var isPlaying by remember { mutableStateOf(player.isPlaying) }
+    var playerError by remember { mutableStateOf<String?>(null) }
+    var currentTracks by remember { mutableStateOf(player.currentTracks) }
+    var controlsVisible by remember { mutableStateOf(true) }
+    var qualityMenuExpanded by remember { mutableStateOf(false) }
+    var selectedQualityIndex by remember { mutableIntStateOf(0) }
+    var interactionToken by remember { mutableIntStateOf(0) }
+
+    val qualityOptions = remember(currentTracks) {
+        val options = mutableListOf(QualityOption("Авто"))
+        currentTracks.groups
+            .filter { it.type == C.TRACK_TYPE_VIDEO }
+            .forEach { group ->
+                for (index in 0 until group.length) {
+                    if (!group.isTrackSupported(index)) continue
+                    val format = group.getTrackFormat(index)
+                    if (format.height > 0) {
+                        options += QualityOption(
+                            label = format.height.toString() + "p",
+                            trackGroup = group.mediaTrackGroup,
+                            trackIndex = index
+                        )
+                    }
+                }
+            }
+        val manual = options
+            .filter { it.label != "Авто" }
+            .distinctBy { it.label }
+            .sortedByDescending { it.label.removeSuffix("p").toIntOrNull() ?: 0 }
+        listOf(QualityOption("Авто")) + manual
+    }
 
     fun revealControls() {
         controlsVisible = true
         interactionToken++
     }
 
-    fun sendPlaybackCommand(command: String) {
-        val js = """
-            (function() {
-                var videos = Array.prototype.slice.call(document.querySelectorAll('video'));
-                if (!videos.length) {
-                    var active = document.activeElement;
-                    if (active && active.tagName === 'IFRAME') {
-                        active.focus();
-                        active.contentWindow && active.contentWindow.postMessage(
-                            {type:'$command'}, '*'
-                        );
-                    }
-                    return;
-                }
-                videos.forEach(function(video) {
-                    try {
-                        if ('$command' === 'pause') {
-                            video.pause();
-                        } else {
-                            video.muted = false;
-                            video.volume = 1.0;
-                            var p = video.play();
-                            if (p && p.catch) p.catch(function(){});
-                        }
-                    } catch (e) {}
-                });
-            })();
-        """.trimIndent()
-        pageWebView?.evaluateJavascript(js, null)
-        isPaused = command == "pause"
+    fun applyQuality(index: Int) {
+        selectedQualityIndex = index.coerceIn(0, qualityOptions.lastIndex)
+        val option = qualityOptions[selectedQualityIndex]
+        val builder = player.trackSelectionParameters.buildUpon()
+            .clearOverridesOfType(C.TRACK_TYPE_VIDEO)
+
+        if (option.trackGroup != null && option.trackIndex != null) {
+            builder.addOverride(
+                TrackSelectionOverride(
+                    option.trackGroup,
+                    listOf(option.trackIndex)
+                )
+            )
+        }
+
+        player.trackSelectionParameters = builder.build()
+        qualityMenuExpanded = false
         revealControls()
     }
 
-    fun handleRemoteKey(keyCode: Int): Boolean {
-        return when (keyCode) {
-            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
-            KeyEvent.KEYCODE_SPACE -> {
-                sendPlaybackCommand(if (isPaused) "play" else "pause")
-                true
+    fun togglePlayback() {
+        if (player.isPlaying) player.pause() else player.play()
+        revealControls()
+    }
+
+    DisposableEffect(player) {
+        val listener = object : Player.Listener {
+            override fun onPlaybackStateChanged(state: Int) {
+                playbackState = state
+                if (state == Player.STATE_READY) playerError = null
             }
-            KeyEvent.KEYCODE_MEDIA_PLAY -> {
-                sendPlaybackCommand("play")
-                true
+
+            override fun onIsPlayingChanged(playing: Boolean) {
+                isPlaying = playing
             }
-            KeyEvent.KEYCODE_MEDIA_PAUSE -> {
-                sendPlaybackCommand("pause")
-                true
+
+            override fun onTracksChanged(tracks: Tracks) {
+                currentTracks = tracks
+                selectedQualityIndex = selectedQualityIndex.coerceIn(0, qualityOptions.lastIndex.coerceAtLeast(0))
             }
-            KeyEvent.KEYCODE_DPAD_CENTER,
-            KeyEvent.KEYCODE_ENTER,
-            KeyEvent.KEYCODE_NUMPAD_ENTER,
-            KeyEvent.KEYCODE_BUTTON_A -> {
-                if (controlsVisible) {
-                    sendPlaybackCommand(if (isPaused) "play" else "pause")
-                } else {
-                    revealControls()
-                    pageWebView?.requestFocus()
+
+            override fun onPlayerError(error: PlaybackException) {
+                playerError = when (error.errorCode) {
+                    PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
+                    PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT ->
+                        "Нет соединения с потоком"
+                    PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED ->
+                        "Источник эфира вернул некорректный плейлист"
+                    else -> "Не удалось запустить трансляцию"
                 }
-                true
             }
-            KeyEvent.KEYCODE_DPAD_UP,
-            KeyEvent.KEYCODE_DPAD_DOWN,
-            KeyEvent.KEYCODE_DPAD_LEFT,
-            KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                revealControls()
-                false
-            }
-            else -> false
+        }
+        player.addListener(listener)
+        onDispose {
+            player.removeListener(listener)
+            player.release()
         }
     }
 
-    val latestKeyHandler = rememberUpdatedState<(Int) -> Boolean> { handleRemoteKey(it) }
-    DisposableEffect(Unit) {
-        onKeyHandlerChanged { latestKeyHandler.value(it) }
-        onDispose { onKeyHandlerChanged(null) }
+    LaunchedEffect(Unit) {
+        runCatching { focusRequester.requestFocus() }
     }
 
-    LaunchedEffect(controlsVisible, interactionToken) {
-        if (controlsVisible) {
+    LaunchedEffect(controlsVisible, interactionToken, qualityMenuExpanded) {
+        if (controlsVisible && !qualityMenuExpanded) {
             delay(5_000)
             controlsVisible = false
         }
@@ -268,105 +250,107 @@ private fun RenTvScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Black)
+            .focusRequester(focusRequester)
+            .onPreviewKeyEvent { event ->
+                if (event.type != KeyEventType.KeyDown) {
+                    false
+                } else {
+                    when (event.nativeKeyEvent.keyCode) {
+                        KeyEvent.KEYCODE_DPAD_UP -> {
+                            if (qualityMenuExpanded) {
+                                selectedQualityIndex =
+                                    (selectedQualityIndex - 1 + qualityOptions.size) % qualityOptions.size
+                            } else {
+                                qualityMenuExpanded = true
+                                revealControls()
+                            }
+                            true
+                        }
+
+                        KeyEvent.KEYCODE_DPAD_DOWN -> {
+                            if (qualityMenuExpanded) {
+                                selectedQualityIndex = (selectedQualityIndex + 1) % qualityOptions.size
+                            } else {
+                                togglePlayback()
+                            }
+                            true
+                        }
+
+                        KeyEvent.KEYCODE_DPAD_CENTER,
+                        KeyEvent.KEYCODE_ENTER,
+                        KeyEvent.KEYCODE_NUMPAD_ENTER,
+                        KeyEvent.KEYCODE_BUTTON_A -> {
+                            if (qualityMenuExpanded) applyQuality(selectedQualityIndex)
+                            else togglePlayback()
+                            true
+                        }
+
+                        KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
+                        KeyEvent.KEYCODE_SPACE -> {
+                            qualityMenuExpanded = false
+                            togglePlayback()
+                            true
+                        }
+
+                        KeyEvent.KEYCODE_MEDIA_PLAY -> {
+                            player.play()
+                            revealControls()
+                            true
+                        }
+
+                        KeyEvent.KEYCODE_MEDIA_PAUSE -> {
+                            player.pause()
+                            revealControls()
+                            true
+                        }
+
+                        KeyEvent.KEYCODE_BACK -> {
+                            if (qualityMenuExpanded) {
+                                qualityMenuExpanded = false
+                                revealControls()
+                                true
+                            } else false
+                        }
+
+                        else -> {
+                            revealControls()
+                            false
+                        }
+                    }
+                }
+            }
+            .focusable()
     ) {
         AndroidView(
             modifier = Modifier.fillMaxSize(),
-            factory = { context ->
-                WebView(context).apply {
-                    setBackgroundColor(android.graphics.Color.BLACK)
-                    setLayerType(View.LAYER_TYPE_HARDWARE, null)
-                    settings.javaScriptEnabled = true
-                    settings.domStorageEnabled = true
-                    settings.loadsImagesAutomatically = true
-                    settings.mediaPlaybackRequiresUserGesture = false
-                    settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
-                    settings.setSupportMultipleWindows(false)
-                    settings.javaScriptCanOpenWindowsAutomatically = false
-                    settings.useWideViewPort = true
-                    settings.loadWithOverviewMode = true
-                    settings.cacheMode = WebSettings.LOAD_DEFAULT
-                    isFocusable = true
-                    isFocusableInTouchMode = true
-                    overScrollMode = View.OVER_SCROLL_NEVER
-
-                    webChromeClient = object : WebChromeClient() {
-                        override fun onShowCustomView(
-                            view: View,
-                            callback: CustomViewCallback
-                        ) {
-                            (context as? MainActivity)?.showCustomView(view, callback)
-                        }
-
-                        override fun onHideCustomView() {
-                            (context as? MainActivity)?.hideCustomView()
-                        }
-                    }
-
-                    webViewClient = object : WebViewClient() {
-                        override fun onPageFinished(view: WebView, url: String) {
-                            super.onPageFinished(view, url)
-                            isLoading = false
-                            pageError = false
-                            val pageBridge = """
-                                (function() {
-                                    function enableVideo() {
-                                        document.querySelectorAll('video').forEach(function(v) {
-                                            v.controls = true;
-                                            v.playsInline = true;
-                                            v.muted = false;
-                                            v.volume = 1.0;
-                                        });
-                                    }
-                                    enableVideo();
-                                    new MutationObserver(enableVideo).observe(document.documentElement, {
-                                        childList: true, subtree: true
-                                    });
-                                    document.addEventListener('keydown', function(e) {
-                                        if (e.key === 'MediaPlayPause' || e.key === ' ') {
-                                            var v = document.querySelector('video');
-                                            if (v) { e.preventDefault(); v.paused ? v.play() : v.pause(); }
-                                        }
-                                    }, true);
-                                })();
-                            """.trimIndent()
-                            view.evaluateJavascript(pageBridge, null)
-                        }
-
-                        override fun onReceivedError(
-                            view: WebView,
-                            request: WebResourceRequest,
-                            error: android.webkit.WebResourceError
-                        ) {
-                            super.onReceivedError(view, request, error)
-                            if (request.isForMainFrame) {
-                                isLoading = false
-                                pageError = true
-                            }
-                        }
-
-                        override fun shouldOverrideUrlLoading(
-                            view: WebView,
-                            request: WebResourceRequest
-                        ): Boolean {
-                            val scheme = request.url.scheme
-                            return scheme != "http" && scheme != "https"
-                        }
-                    }
-
-                    CookieManager.getInstance().setAcceptCookie(true)
-                    CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
-                    pageWebView = this
-                    onWebViewCreated(this)
-                    loadUrl(REN_LIVE_URL)
+            factory = { viewContext ->
+                PlayerView(viewContext).apply {
+                    player = player
+                    useController = false
+                    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                    setShutterBackgroundColor(android.graphics.Color.BLACK)
+                    setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER)
+                    isFocusable = false
+                    isFocusableInTouchMode = false
                 }
             },
             update = { view ->
-                if (pageWebView !== view) {
-                    pageWebView = view
-                    onWebViewCreated(view)
-                }
+                if (view.player !== player) view.player = player
             }
         )
+
+        val isBuffering = playbackState == Player.STATE_BUFFERING ||
+            playbackState == Player.STATE_IDLE && playerError == null
+
+        if (isBuffering && playerError == null) {
+            CircularProgressIndicator(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .size(42.dp),
+                color = Color.White,
+                strokeWidth = 3.dp
+            )
+        }
 
         AnimatedVisibility(
             visible = controlsVisible,
@@ -377,49 +361,83 @@ private fun RenTvScreen(
             Box(modifier = Modifier.fillMaxSize()) {
                 Row(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .align(Alignment.TopCenter)
-                        .background(
-                            Brush.verticalGradient(
-                                listOf(Color(0xCC000000), Color.Transparent)
-                            )
-                        )
-                        .padding(horizontal = 26.dp, vertical = 18.dp),
+                        .align(Alignment.TopEnd)
+                        .padding(top = 22.dp, end = 26.dp),
+                    horizontalArrangement = Arrangement.End,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(9.dp)
-                            .clip(CircleShape)
-                            .background(Color(0xFFFF5A00))
-                    )
-                    Text(
-                        text = "  РЕН ТВ LIVE",
-                        color = Color.White,
-                        fontSize = 16.sp
-                    )
-                    Spacer(Modifier.weight(1f))
-                    Text(
-                        text = "Нажми OK — пауза / продолжить",
-                        color = Color.White.copy(alpha = 0.82f),
-                        fontSize = 13.sp
-                    )
+                    Box {
+                        Surface(
+                            onClick = {
+                                selectedQualityIndex = selectedQualityIndex.coerceIn(
+                                    0, qualityOptions.lastIndex.coerceAtLeast(0)
+                                )
+                                qualityMenuExpanded = true
+                                revealControls()
+                            },
+                            color = Color(0xB8202020),
+                            shape = RoundedCornerShape(24.dp),
+                            modifier = Modifier.border(
+                                width = 1.dp,
+                                color = Color.White.copy(alpha = 0.35f),
+                                shape = RoundedCornerShape(24.dp)
+                            )
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 17.dp, vertical = 11.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Settings,
+                                    contentDescription = "Качество",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = qualityOptions.getOrNull(selectedQualityIndex)?.label ?: "Авто",
+                                    color = Color.White,
+                                    fontSize = 14.sp
+                                )
+                            }
+                        }
+
+                        DropdownMenu(
+                            expanded = qualityMenuExpanded,
+                            onDismissRequest = {
+                                qualityMenuExpanded = false
+                                revealControls()
+                            }
+                        ) {
+                            qualityOptions.forEachIndexed { index, option ->
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            option.label,
+                                            color = if (index == selectedQualityIndex)
+                                                Color(0xFFFF7A24) else Color.Unspecified
+                                        )
+                                    },
+                                    onClick = { applyQuality(index) }
+                                )
+                            }
+                        }
+                    }
                 }
 
                 Surface(
                     modifier = Modifier
                         .align(Alignment.Center)
-                        .size(108.dp),
+                        .size(106.dp)
+                        .border(2.dp, Color.White.copy(alpha = 0.72f), CircleShape),
                     shape = CircleShape,
                     color = Color(0x77000000),
-                    onClick = {
-                        sendPlaybackCommand(if (isPaused) "play" else "pause")
-                    }
+                    onClick = { togglePlayback() }
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
-                            imageVector = if (isPaused) Icons.Default.PlayArrow else Icons.Default.Pause,
-                            contentDescription = if (isPaused) "Продолжить" else "Пауза",
+                            imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                            contentDescription = if (isPlaying) "Пауза" else "Продолжить",
                             tint = Color.White,
                             modifier = Modifier.size(48.dp)
                         )
@@ -428,59 +446,36 @@ private fun RenTvScreen(
             }
         }
 
-        if (pageError) {
-            Surface(
-                modifier = Modifier
-                    .align(Alignment.Center)
-                    .padding(24.dp),
-                color = Color(0xDD151515),
-                shape = RoundedCornerShape(14.dp)
-            ) {
-                Column(
-                    modifier = Modifier.padding(22.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Text("Не удалось открыть официальный эфир РЕН ТВ", color = Color.White)
-                    Text(
-                        "Проверь интернет или доступность трансляции в регионе.",
-                        color = Color.LightGray,
-                        fontSize = 13.sp
-                    )
-                    Surface(
-                        onClick = {
-                            pageError = false
-                            isLoading = true
-                            pageWebView?.reload()
-                        },
-                        color = Color(0xFFFF5A00),
-                        shape = RoundedCornerShape(10.dp)
-                    ) {
-                        Text(
-                            "Повторить",
-                            color = Color.White,
-                            modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp)
-                        )
-                    }
-                }
-            }
-        }
-
-        if (isLoading) {
+        if (playerError != null) {
             Column(
                 modifier = Modifier
                     .align(Alignment.Center)
-                    .background(Color(0xB8000000), RoundedCornerShape(18.dp))
+                    .background(Color(0xD9000000), RoundedCornerShape(14.dp))
                     .padding(horizontal = 24.dp, vertical = 20.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                androidx.compose.material3.CircularProgressIndicator(
-                    color = Color(0xFFFF5A00),
-                    modifier = Modifier.size(34.dp),
-                    strokeWidth = 3.dp
+                Text(
+                    text = playerError ?: "",
+                    color = Color.White,
+                    fontSize = 16.sp
                 )
-                Text("Подключаем прямой эфир…", color = Color.White, fontSize = 14.sp)
+                Surface(
+                    onClick = {
+                        playerError = null
+                        player.prepare()
+                        player.play()
+                        revealControls()
+                    },
+                    color = Color(0xFFFF5A00),
+                    shape = RoundedCornerShape(9.dp)
+                ) {
+                    Text(
+                        "Повторить",
+                        color = Color.White,
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp)
+                    )
+                }
             }
         }
     }
