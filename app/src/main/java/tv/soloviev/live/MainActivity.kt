@@ -441,46 +441,36 @@ private fun PlayerCard(
     url: String,
     reloadToken: Int,
     onWebViewCreated: (WebView) -> Unit,
+    onPlayerTouch: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var pageState by remember(url, reloadToken) { mutableStateOf(BrowserState.LOADING) }
-    Box(
-        modifier
-            .clip(RoundedCornerShape(27.dp))
-            .background(Color.Black)
-            .border(
-                1.dp,
-                Brush.linearGradient(listOf(Color.White.copy(alpha = 0.34f), Violet.copy(alpha = 0.28f), Mint.copy(alpha = 0.18f))),
-                RoundedCornerShape(27.dp)
-            )
-    ) {
+    Box(modifier.background(Color.Black)) {
         BrowserSurface(
             url = url,
             reloadToken = reloadToken,
             modifier = Modifier.fillMaxSize(),
             onState = { pageState = it },
             onWebViewCreated = onWebViewCreated,
+            onPlayerTouch = onPlayerTouch,
             isRutubeEmbed = true
         )
         if (pageState == BrowserState.LOADING) {
             Box(
-                Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.36f)),
+                Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)),
                 contentAlignment = Alignment.Center
             ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    CircularProgressIndicator(color = Violet, strokeWidth = 2.5.dp, modifier = Modifier.size(32.dp))
-                    Text("Подключаем прямой эфир…", color = Color.White.copy(alpha = 0.88f), fontSize = 12.sp)
-                }
+                CircularProgressIndicator(color = Violet, strokeWidth = 2.5.dp, modifier = Modifier.size(31.dp))
             }
         } else if (pageState == BrowserState.ERROR) {
             Box(
-                Modifier.fillMaxSize().background(Color(0xEE10101B)).padding(18.dp),
+                Modifier.fillMaxSize().background(Color(0xEE10101B)).clickable(onClick = onPlayerTouch),
                 contentAlignment = Alignment.Center
             ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Icon(Icons.Default.Info, contentDescription = null, tint = Pink, modifier = Modifier.size(30.dp))
-                    Text("Плеер не загрузился", color = MainText, fontWeight = FontWeight.Bold)
-                    Text("Проверь подключение и повтори загрузку.", color = Muted, fontSize = 11.sp)
+                    Text("Не удалось загрузить эфир", color = MainText, fontWeight = FontWeight.Bold)
+                    Text("Коснись экрана, чтобы показать управление", color = Muted, fontSize = 11.sp)
                 }
             }
         }
@@ -709,6 +699,7 @@ private fun BrowserSurface(
     modifier: Modifier = Modifier,
     onState: (BrowserState) -> Unit,
     onWebViewCreated: (WebView) -> Unit,
+    onPlayerTouch: () -> Unit = {},
     isRutubeEmbed: Boolean = false
 ) {
     val context = LocalContext.current
@@ -728,6 +719,10 @@ private fun BrowserSurface(
                 settings.allowFileAccess = false
                 settings.allowContentAccess = true
                 webChromeClient = WebChromeClient()
+                setOnTouchListener { _, event ->
+                    if (event.action == android.view.MotionEvent.ACTION_UP) onPlayerTouch()
+                    false
+                }
                 webViewClient = object : WebViewClient() {
                     override fun onPageStarted(view: WebView?, pageUrl: String?, favicon: android.graphics.Bitmap?) {
                         onState(BrowserState.LOADING)
@@ -822,9 +817,14 @@ private fun IconOnlyControl(
     description: String,
     accent: Color,
     prominent: Boolean = false,
+    compact: Boolean = false,
     onClick: () -> Unit
 ) {
-    val size = if (prominent) 58.dp else 48.dp
+    val size = when {
+        compact -> 42.dp
+        prominent -> 62.dp
+        else -> 52.dp
+    }
     Box(
         Modifier
             .size(size)
@@ -832,15 +832,15 @@ private fun IconOnlyControl(
             .background(
                 Brush.linearGradient(
                     listOf(
-                        Color.White.copy(alpha = if (prominent) 0.22f else 0.15f),
-                        accent.copy(alpha = if (prominent) 0.22f else 0.13f),
-                        Color.White.copy(alpha = 0.055f)
+                        Color.White.copy(alpha = if (prominent) 0.27f else 0.17f),
+                        accent.copy(alpha = if (prominent) 0.23f else 0.13f),
+                        Color.White.copy(alpha = 0.07f)
                     )
                 )
             )
             .border(
                 1.dp,
-                Brush.linearGradient(listOf(Color.White.copy(alpha = 0.33f), accent.copy(alpha = 0.25f))),
+                Brush.linearGradient(listOf(Color.White.copy(alpha = 0.38f), accent.copy(alpha = 0.28f))),
                 CircleShape
             )
             .clickable(onClick = onClick)
@@ -851,7 +851,7 @@ private fun IconOnlyControl(
             icon,
             contentDescription = description,
             tint = accent,
-            modifier = Modifier.size(if (prominent) 27.dp else 23.dp)
+            modifier = Modifier.size(if (compact) 19.dp else if (prominent) 30.dp else 25.dp)
         )
     }
 }
