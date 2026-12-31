@@ -709,7 +709,7 @@ private fun SettingsScreen(
             icon = Icons.Default.OpenInNew,
             modifier = Modifier.fillMaxWidth(),
             accent = Mint,
-            onClick = { onOpenExternal(RUTUBE_LIVE_URL) }
+            onClick = { onOpenExternal(RUTUBE_WATCH_URL) }
         )
         GlassActionButton(
             text = "Перейти к архиву",
@@ -718,7 +718,7 @@ private fun SettingsScreen(
             accent = Violet,
             onClick = onArchive
         )
-        Text("Soloviev Live TV · версия приложения 1.1.0", color = Muted.copy(alpha = 0.72f), fontSize = 10.sp, modifier = Modifier.padding(start = 3.dp, top = 2.dp))
+        Text("Soloviev Live TV · версия приложения 1.1.2", color = Muted.copy(alpha = 0.72f), fontSize = 10.sp, modifier = Modifier.padding(start = 3.dp, top = 2.dp))
     }
 }
 
