@@ -1,742 +1,884 @@
 package tv.soloviev.live
 
-import android.app.Activity
-import android.graphics.Color
-import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
+import android.content.Intent
+import android.graphics.Color as AndroidColor
+import android.net.Uri
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
-import android.view.Gravity
-import android.view.KeyEvent
-import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
+import android.webkit.CookieManager
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
-import android.widget.FrameLayout
-import android.widget.LinearLayout
-import android.widget.ScrollView
-import android.widget.SeekBar
-import android.widget.TextView
+import android.webkit.WebViewClient
 import android.widget.Toast
-import androidx.media3.common.MediaItem
-import androidx.media3.common.PlaybackException
-import androidx.media3.common.Player
-import androidx.media3.common.TrackSelectionParameters
-import androidx.media3.datasource.DefaultDataSource
-import androidx.media3.datasource.DefaultHttpDataSource
-import androidx.media3.exoplayer.DefaultLoadControl
-import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
-import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.ui.AspectRatioFrameLayout
-import androidx.media3.ui.PlayerView
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import org.json.JSONObject
-import org.jsoup.Jsoup
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.Executors
-import java.util.concurrent.atomic.AtomicBoolean
-import java.util.regex.Pattern
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Archive
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.LiveTv
+import androidx.compose.material.icons.filled.OpenInNew
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
 
-private data class StreamItem(
-    val title: String,
-    val url: String,
-    val live: Boolean,
-    val qualityUrls: Map<String, String> = emptyMap()
-)
-private data class RecordItem(val id: String, val title: String)
+private const val RUTUBE_EMBED_URL = "https://rutube.ru/play/embed/c9b87c0b00cfff9b37f95b9c8e4eed42"
+private const val RUTUBE_LIVE_URL = "https://rutube.ru/live/video/c9b87c0b00cfff9b37f95b9c8e4eed42/"
+private const val VK_ARCHIVE_URL = "https://live.vkvideo.ru/solovievlive/records"
 
-class MainActivity : Activity() {
-    private val channel = "solovievlive"
-    private val apiBase = "https://api.live.vkvideo.ru/v1/blog/$channel/public_video_stream"
-    private val recordsPage = "https://live.vkvideo.ru/$channel/records"
-    private val fallbackUrl = "https://vkvideo.ru/live-52620949_456308549"
-    private val http = OkHttpClient.Builder()
-        .connectTimeout(12, TimeUnit.SECONDS)
-        .readTimeout(18, TimeUnit.SECONDS)
-        .callTimeout(22, TimeUnit.SECONDS)
-        .build()
-    private val io = Executors.newSingleThreadExecutor()
-    private val main = Handler(Looper.getMainLooper())
-    private val retrying = AtomicBoolean(false)
+private val Bg = Color(0xFF10101B)
+private val SurfaceGlass = Color(0xFF1B1B2A)
+private val Violet = Color(0xFFB8A7FF)
+private val Mint = Color(0xFF8FE5D5)
+private val Pink = Color(0xFFFFB5D2)
+private val Muted = Color(0xFFAAA9BE)
+private val MainText = Color(0xFFF7F3FF)
 
-    private lateinit var root: FrameLayout
-    private lateinit var playerView: PlayerView
-    private lateinit var webView: WebView
-    private lateinit var topText: TextView
-    private lateinit var bottomText: TextView
-    private lateinit var statusText: TextView
-    private lateinit var controls: LinearLayout
-    private lateinit var sidePanel: LinearLayout
-    private lateinit var sidePanelScroll: ScrollView
-    private lateinit var panelTitle: TextView
-    private var player: ExoPlayer? = null
-    private var controlsVisible = false
-    private var panelVisible = false
-    private var isLive = true
-    private var titleVisible = true
-    private var currentTitle = "Прямой эфир"
-    private var qualityHeight = 360
-    private var currentStream: StreamItem? = null
-    private var currentQualityUrl: String? = null
-    private val isCompactLayout: Boolean
-        get() = resources.configuration.smallestScreenWidthDp < 600 ||
-            (resources.displayMetrics.widthPixels / resources.displayMetrics.density) < 600f
-    private val hideControlsTask = Runnable { hideControls() }
+private enum class AppTab { LIVE, ARCHIVE, SETTINGS }
+private enum class BrowserState { LOADING, READY, ERROR }
+
+class MainActivity : ComponentActivity() {
+    private var activeWebView: WebView? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        window.decorView.systemUiVisibility = (
-            View.SYSTEM_UI_FLAG_FULLSCREEN or
-                View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
-                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
-                View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
-                View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or
-                View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
-            )
-
-        root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
-        titleVisible = getPreferences(MODE_PRIVATE).getBoolean("title_visible", true)
-        playerView = PlayerView(this).apply {
-            useController = false
-            resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
-            setShutterBackgroundColor(Color.BLACK)
-            setKeepContentOnPlayerReset(true)
-            isClickable = true
-            setOnClickListener { if (controlsVisible) hideControls() else showControls() }
-        }
-        root.addView(playerView, FrameLayout.LayoutParams(-1, -1))
-
-        webView = WebView(this).apply {
-            visibility = View.GONE
-            setBackgroundColor(Color.BLACK)
-            settings.javaScriptEnabled = true
-            settings.domStorageEnabled = true
-            settings.mediaPlaybackRequiresUserGesture = false
-            settings.cacheMode = WebSettings.LOAD_DEFAULT
-            webChromeClient = WebChromeClient()
-        }
-        root.addView(webView, FrameLayout.LayoutParams(-1, -1))
-
-        topText = text("СОЛОВЬЁВ LIVE", 13f, Color.WHITE, true).apply {
-            setPadding(dp(18), dp(10), dp(18), dp(10))
-            background = rounded(Color.argb(150, 6, 8, 12), 10)
-        }
-        topText.maxLines = 1
-        topText.maxWidth = dp(if (isCompactLayout) 300 else 760)
-        val topParams = FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply {
-            setMargins(dp(if (isCompactLayout) 12 else 22), dp(if (isCompactLayout) 10 else 18), dp(12), 0)
-        }
-        root.addView(topText, topParams)
-
-        statusText = text("ПОДКЛЮЧЕНИЕ", 11f, Color.WHITE, true).apply {
-            setPadding(dp(12), dp(8), dp(12), dp(8))
-            background = rounded(Color.argb(170, 165, 25, 34), 10)
-        }
-        val statusParams = FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply {
-            setMargins(dp(12), dp(if (isCompactLayout) 10 else 18), dp(if (isCompactLayout) 12 else 22), 0)
-        }
-        root.addView(statusText, statusParams)
-
-        bottomText = text(currentTitle, 12f, Color.WHITE, false).apply {
-            setPadding(dp(14), dp(8), dp(14), dp(8))
-            background = rounded(Color.argb(155, 6, 8, 12), 8)
-            visibility = View.VISIBLE
-        }
-        val bottomParams = FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.START).apply {
-            setMargins(dp(if (isCompactLayout) 12 else 22), 0, dp(12), dp(if (isCompactLayout) 12 else 20))
-        }
-        root.addView(bottomText, bottomParams)
-
-        controls = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(16), dp(12), dp(16), dp(12))
-            background = rounded(Color.argb(220, 10, 13, 19), 16)
-            visibility = View.GONE
-        }
-        val controlsParams = FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply {
-            setMargins(dp(if (isCompactLayout) 10 else 22), 0, dp(if (isCompactLayout) 10 else 22), dp(if (isCompactLayout) 10 else 18))
-        }
-        root.addView(controls, controlsParams)
-
-        sidePanel = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(18), dp(16), dp(18), dp(16))
-            background = rounded(Color.argb(245, 12, 16, 23), 18)
-            visibility = View.GONE
-            elevation = dp(18).toFloat()
-        }
-        val screenWidthDp = (resources.displayMetrics.widthPixels / resources.displayMetrics.density).toInt()
-        val panelWidthDp = minOf(380, screenWidthDp - if (isCompactLayout) 24 else 48).coerceAtLeast(240)
-        val screenHeightDp = (resources.displayMetrics.heightPixels / resources.displayMetrics.density).toInt()
-        val panelHeightDp = minOf(620, screenHeightDp - 32).coerceAtLeast(220)
-        val panelParams = FrameLayout.LayoutParams(dp(panelWidthDp), dp(panelHeightDp), Gravity.END or Gravity.CENTER_VERTICAL).apply {
-            setMargins(0, dp(16), dp(if (isCompactLayout) 8 else 24), dp(16))
-        }
-        sidePanelScroll = ScrollView(this).apply {
-            visibility = View.GONE
-            isFillViewport = true
-            isVerticalScrollBarEnabled = true
-            addView(sidePanel, ViewGroup.LayoutParams(-1, -2))
-        }
-        root.addView(sidePanelScroll, panelParams)
-
-        setContentView(root)
-        createPlayer()
-        updateTitles()
-        startLatest()
-    }
-
-    private fun createPlayer() {
-        val loadControl = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(5000, 22000, 1000, 2500)
-            .setPrioritizeTimeOverSizeThresholds(true)
-            .build()
-        val httpDataSourceFactory = DefaultHttpDataSource.Factory()
-            .setUserAgent("Mozilla/5.0 (Linux; Android 13; TV) AppleWebKit/537.36 Chrome/120 Safari/537.36")
-            .setAllowCrossProtocolRedirects(true)
-            .setDefaultRequestProperties(
-                mapOf(
-                    "Referer" to "https://live.vkvideo.ru/$channel",
-                    "Origin" to "https://live.vkvideo.ru"
-                )
-            )
-        val dataSourceFactory = DefaultDataSource.Factory(this, httpDataSourceFactory)
-        val mediaSourceFactory = DefaultMediaSourceFactory(dataSourceFactory)
-
-        player = ExoPlayer.Builder(this)
-            .setMediaSourceFactory(mediaSourceFactory)
-            .setLoadControl(loadControl)
-            .build().also {
-                playerView.player = it
-                it.trackSelectionParameters = it.trackSelectionParameters.buildUpon()
-                    .setMaxVideoSize(640, 360)
-                    .build()
-                it.addListener(object : Player.Listener {
-                    override fun onIsPlayingChanged(isPlaying: Boolean) {
-                        refreshControls()
-                        val q = if (qualityHeight <= 0) "АВТО" else "${qualityHeight}p"
-                        statusText.text = if (isLive) "●  ЭФИР  ·  $q" else "ЗАПИСЬ  ·  $q"
-                    }
-                    override fun onPlayerError(error: PlaybackException) {
-                        statusText.text = "ВОССТАНОВЛЕНИЕ ЭФИРА"
-                        if (isLive && retrying.compareAndSet(false, true)) {
-                            main.postDelayed({
-                                retrying.set(false)
-                                startLatest()
-                            }, 6500)
+        window.statusBarColor = AndroidColor.rgb(16, 16, 27)
+        window.navigationBarColor = AndroidColor.rgb(16, 16, 27)
+        setContent {
+            SolovievTheme {
+                PlayerApp(
+                    onWebViewCreated = { activeWebView = it },
+                    onKeepScreenOnChanged = { enabled ->
+                        if (enabled) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                        else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    },
+                    onOpenExternal = { url ->
+                        runCatching {
+                            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                        }.onFailure {
+                            Toast.makeText(this, "Не удалось открыть ссылку", Toast.LENGTH_SHORT).show()
                         }
                     }
-                })
-            }
-    }
-
-    private fun startLatest() {
-        statusText.text = "ПОИСК ЭФИРА"
-        io.execute {
-            try {
-                val live = fetchStream(apiBase, true)
-                if (live != null) {
-                    main.post { playStream(live) }
-                    return@execute
-                }
-                val records = fetchRecords()
-                val newest = records.firstOrNull()
-                if (newest != null) {
-                    val vod = fetchStream("$apiBase/record/${newest.id}", false)
-                    if (vod != null) {
-                        main.post {
-                            isLive = false
-                            playStream(vod.copy(title = newest.title.ifBlank { vod.title }, live = false))
-                            statusText.text = "ПОСЛЕДНЯЯ ЗАПИСЬ"
-                        }
-                        return@execute
-                    }
-                }
-                main.post { showFallback("Не удалось получить прямой поток") }
-            } catch (_: Exception) {
-                main.post { showFallback("Подключаем официальный плеер VK") }
-            }
-        }
-    }
-
-    private fun fetchStream(url: String, live: Boolean): StreamItem? {
-        val request = Request.Builder()
-            .url(url)
-            .header("User-Agent", "Mozilla/5.0 (Linux; Android 13; TV) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36")
-            .header("Referer", "https://live.vkvideo.ru/$channel")
-            .build()
-        http.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) return null
-            val body = response.body?.string() ?: return null
-            val rootJson = JSONObject(body)
-            val root = rootJson.optJSONObject("data")?.optJSONObject("record") ?: rootJson
-            val title = root.optString("title").ifBlank {
-                rootJson.optJSONObject("category")?.optString("title") ?: "Прямой эфир"
-            }
-            val entries = root.optJSONArray("data") ?: return null
-            if (entries.length() == 0) return null
-            val first = entries.optJSONObject(0) ?: return null
-            val urls = first.optJSONArray("playerUrls") ?: return null
-            val parsed = mutableListOf<Pair<String, String>>()
-            for (i in 0 until urls.length()) {
-                val obj = urls.optJSONObject(i) ?: continue
-                val type = obj.optString("type")
-                val streamUrl = obj.optString("url")
-                if (streamUrl.startsWith("http")) parsed.add(type to streamUrl)
-            }
-            val qualityMap = if (live) emptyMap() else parsed
-                .filter { it.first in setOf("low", "medium", "high", "full_hd", "quad_hd") }
-                .associate { it.first to it.second }
-            val priorities = if (live) {
-                listOf("live_hls", "live_playback_hls", "live_ondemand_hls", "live_dash", "live_playback_dash")
-            } else {
-                listOf("low", "medium", "high", "full_hd", "quad_hd")
-            }
-            val selected = priorities.firstNotNullOfOrNull { key -> parsed.firstOrNull { it.first == key } }
-                ?: parsed.firstOrNull() ?: return null
-            return StreamItem(title, selected.second, live, qualityMap)
-        }
-    }
-
-    private fun fetchRecords(): List<RecordItem> {
-        val doc = Jsoup.connect(recordsPage)
-            .userAgent("Mozilla/5.0 (Linux; Android 13; TV) AppleWebKit/537.36 Chrome/120 Safari/537.36")
-            .timeout(15000)
-            .get()
-        val regex = Pattern.compile("/$channel/record/([^/?#]+)")
-        val found = LinkedHashMap<String, RecordItem>()
-        for (a in doc.select("a[href]")) {
-            val href = a.attr("href")
-            val matcher = regex.matcher(href)
-            if (!matcher.find()) continue
-            val id = matcher.group(1) ?: continue
-            val title = a.attr("title").ifBlank { a.text() }
-                .replace(Regex("\\s+"), " ").trim()
-                .ifBlank { "Запись трансляции" }
-            found.putIfAbsent(id, RecordItem(id, title))
-        }
-        return found.values.take(24).toList()
-    }
-
-    private fun playStream(item: StreamItem) {
-        webView.visibility = View.GONE
-        playerView.visibility = View.VISIBLE
-        isLive = item.live
-        currentTitle = item.title.ifBlank { if (item.live) "Прямой эфир" else "Запись трансляции" }
-        currentStream = item
-        currentQualityUrl = item.url
-        updateTitles()
-        applyQuality(qualityHeight, switchVod = false)
-        val initialUrl = if (item.live) item.url else qualityUrlFor(item, qualityHeight) ?: item.url
-        currentQualityUrl = initialUrl
-        val media = MediaItem.fromUri(initialUrl)
-        player?.apply {
-            setMediaItem(media)
-            prepare()
-            playWhenReady = true
-        }
-        statusText.text = if (item.live) "●  ЭФИР  ·  360p" else "ЗАПИСЬ  ·  360p"
-        refreshControls()
-        hideControls()
-    }
-
-    private fun showFallback(message: String) {
-        statusText.text = "VK VIDEO"
-        bottomText.text = message
-        playerView.visibility = View.GONE
-        webView.visibility = View.VISIBLE
-        webView.loadUrl(fallbackUrl)
-    }
-
-    private fun qualityUrlFor(item: StreamItem, height: Int): String? {
-        val key = when (height) {
-            360 -> "low"
-            480 -> "medium"
-            720 -> "high"
-            1080 -> "full_hd"
-            2160 -> "quad_hd"
-            else -> "low"
-        }
-        return item.qualityUrls[key] ?: item.qualityUrls.values.firstOrNull()
-    }
-
-    private fun applyQuality(height: Int, switchVod: Boolean = true) {
-        qualityHeight = height
-        val width = when (height) {
-            360 -> 640
-            480 -> 854
-            720 -> 1280
-            1080 -> 1920
-            2160 -> 3840
-            else -> Int.MAX_VALUE
-        }
-        player?.let { exo ->
-            val builder = exo.trackSelectionParameters.buildUpon()
-            if (height <= 0) builder.clearVideoSizeConstraints()
-            else builder.setMaxVideoSize(width, height)
-            exo.trackSelectionParameters = builder.build()
-
-            val item = currentStream
-            if (switchVod && item != null && !item.live) {
-                val nextUrl = qualityUrlFor(item, height) ?: item.url
-                if (nextUrl != currentQualityUrl) {
-                    currentQualityUrl = nextUrl
-                    exo.setMediaItem(MediaItem.fromUri(nextUrl))
-                    exo.prepare()
-                    exo.playWhenReady = true
-                }
-            }
-        }
-        val qualityLabel = if (height <= 0) "АВТО" else "${height}p"
-        statusText.text = if (isLive) "●  ЭФИР  ·  $qualityLabel" else "ЗАПИСЬ  ·  $qualityLabel"
-        showControls()
-    }
-
-    private fun updateTitles() {
-        topText.text = "СОЛОВЬЁВ LIVE   ·   ${currentTitle}"
-        bottomText.text = currentTitle
-        bottomText.visibility = if (titleVisible) View.VISIBLE else View.GONE
-    }
-
-    private fun showControls() {
-        controlsVisible = true
-        controls.visibility = View.VISIBLE
-        buildControls()
-        main.removeCallbacks(hideControlsTask)
-        if (!panelVisible) main.postDelayed(hideControlsTask, 6500)
-    }
-
-    private fun hideControls() {
-        if (panelVisible) return
-        controlsVisible = false
-        controls.visibility = View.GONE
-    }
-
-    private fun refreshControls() {
-        if (!::controls.isInitialized || !controlsVisible) return
-        buildControls()
-    }
-
-    private fun buildControls() {
-        controls.removeAllViews()
-        val playing = player?.isPlaying == true
-        val actions: List<Pair<String, () -> Unit>> = listOf(
-            (if (playing) "Ⅱ  Пауза" else "▶  Продолжить") to { togglePlayback() },
-            "↶  10 сек" to { seekRelative(-10_000) },
-            "↷  10 сек" to { seekRelative(10_000) },
-            "К эфиру" to { goLive() },
-            "Качество" to { showQualityPanel() },
-            "Записи" to { showHistoryPanel() },
-            "Настройки" to { showSettingsPanel() }
-        )
-        val rows = if (isCompactLayout) actions.chunked(3) else listOf(actions)
-        rows.forEach { group ->
-            val row = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-            }
-            group.forEach { (label, action) ->
-                row.addView(
-                    actionButton(label, action),
-                    LinearLayout.LayoutParams(0, dp(44), 1f).apply { marginEnd = dp(5) }
                 )
             }
-            controls.addView(row, LinearLayout.LayoutParams(-1, -2).apply {
-                bottomMargin = dp(5)
-            })
-        }
-        val seek = SeekBar(this).apply {
-            max = 1000
-            progress = 0
-            isFocusable = false
-            alpha = 0.8f
-            val p = player
-            if (p != null && !p.currentTimeline.isEmpty) {
-                val w = androidx.media3.common.Timeline.Window()
-                p.currentTimeline.getWindow(0, w)
-                if (w.isSeekable && w.durationMs > 0) {
-                    progress = ((p.currentPosition.toDouble() / w.durationMs.toDouble()) * 1000).toInt().coerceIn(0, 1000)
-                }
-            }
-            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(sb: SeekBar?, value: Int, fromUser: Boolean) {}
-                override fun onStartTrackingTouch(sb: SeekBar?) {}
-                override fun onStopTrackingTouch(sb: SeekBar?) {
-                    val current = player ?: return
-                    val w = androidx.media3.common.Timeline.Window()
-                    if (!current.currentTimeline.isEmpty) {
-                        current.currentTimeline.getWindow(0, w)
-                        if (w.isSeekable && w.durationMs > 0) current.seekTo((w.durationMs * ((sb?.progress ?: 0) / 1000f)).toLong())
-                    }
-                }
-            })
-        }
-        controls.addView(seek, LinearLayout.LayoutParams(-1, dp(24)).apply { topMargin = dp(4) })
-    }
-
-    private fun showQualityPanel() {
-        openPanel("КАЧЕСТВО")
-        listOf(360, 480, 720, 1080, 2160).forEach { h ->
-            panelButton(if (h == qualityHeight) "✓  ${h}p" else "${h}p") {
-                applyQuality(h)
-                closePanel()
-                showControls()
-            }
-        }
-        panelButton("Авто") {
-            applyQuality(0)
-            closePanel()
-            showControls()
         }
     }
 
-    private fun showSettingsPanel() {
-        openPanel("НАСТРОЙКИ")
-        panelButton(if (titleVisible) "Название программы: ВКЛ" else "Название программы: ВЫКЛ") {
-            titleVisible = !titleVisible
-            getPreferences(MODE_PRIVATE).edit().putBoolean("title_visible", titleVisible).apply()
-            updateTitles()
-            showSettingsPanel()
-        }
-        panelButton("Качество изображения") { showQualityPanel() }
-        panelButton("Список записей") { showHistoryPanel() }
-        panelButton("Перейти к прямому эфиру") {
-            closePanel()
-            startLatest()
-        }
-        panelButton("Скрыть меню") { closePanel(); hideControls() }
-    }
-
-    private fun showHistoryPanel() {
-        openPanel("ЗАПИСИ ЭФИРОВ")
-        panelButton("Загружаем архив…") {}
-        io.execute {
-            val records = try { fetchRecords() } catch (_: Exception) { emptyList() }
-            main.post {
-                sidePanel.removeAllViews()
-                panelHeader("ЗАПИСИ ЭФИРОВ")
-                if (records.isEmpty()) {
-                    panelButton("Архив сейчас недоступен") { closePanel() }
-                } else {
-                    records.take(24).forEach { record ->
-                        panelButton(record.title) {
-                            closePanel()
-                            statusText.text = "ЗАГРУЗКА ЗАПИСИ"
-                            io.execute {
-                                try {
-                                    val stream = fetchStream("$apiBase/record/${record.id}", false)
-                                    main.post {
-                                        if (stream != null) playStream(stream.copy(title = record.title, live = false))
-                                        else Toast.makeText(this, "Не удалось открыть запись", Toast.LENGTH_SHORT).show()
-                                    }
-                                } catch (_: Exception) {
-                                    main.post { Toast.makeText(this, "Ошибка загрузки записи", Toast.LENGTH_SHORT).show() }
-                                }
-                            }
-                        }
-                    }
-                }
-                panelButton("Назад") { showSettingsPanel() }
-            }
-        }
-    }
-
-    private fun openPanel(title: String) {
-        main.removeCallbacks(hideControlsTask)
-        panelVisible = true
-        controlsVisible = false
-        controls.visibility = View.GONE
-        sidePanel.removeAllViews()
-        panelHeader(title)
-        sidePanelScroll.visibility = View.VISIBLE
-    }
-
-    private fun panelHeader(title: String) {
-        panelTitle = text(title, 14f, Color.WHITE, true).apply {
-            setPadding(dp(8), dp(8), dp(8), dp(14))
-        }
-        sidePanel.addView(panelTitle)
-    }
-
-    private fun panelButton(label: String, action: () -> Unit) {
-        sidePanel.addView(actionButton(label, action), LinearLayout.LayoutParams(-1, dp(48)).apply {
-            topMargin = dp(5)
-        })
-    }
-
-    private fun closePanel() {
-        panelVisible = false
-        sidePanelScroll.visibility = View.GONE
-        sidePanel.removeAllViews()
-    }
-
-    private fun seekRelative(delta: Long) {
-        val p = player ?: return
-        val window = androidx.media3.common.Timeline.Window()
-        if (p.currentTimeline.isEmpty) {
-            Toast.makeText(this, "Перемотка пока недоступна", Toast.LENGTH_SHORT).show()
-            return
-        }
-        p.currentTimeline.getWindow(0, window)
-        if (!window.isSeekable) {
-            Toast.makeText(this, "VK не предоставляет перемотку в этом эфире", Toast.LENGTH_SHORT).show()
-            return
-        }
-        if (delta < 0) p.seekBack() else p.seekForward()
-        showControls()
-    }
-
-    private fun goLive() {
-        if (!isLive) {
-            startLatest()
-            return
-        }
-        val p = player ?: return
-        if (!p.currentTimeline.isEmpty) p.seekToDefaultPosition()
-        showControls()
-    }
-
-    private fun actionButton(label: String, action: () -> Unit): TextView =
-        text(label, 12f, Color.WHITE, true).apply {
-            gravity = Gravity.CENTER
-            setPadding(dp(10), dp(9), dp(10), dp(9))
-            background = rounded(Color.rgb(34, 39, 49), 11)
-            isFocusable = true
-            isClickable = true
-            setOnClickListener { action() }
-            setOnFocusChangeListener { v, focused ->
-                v.background = rounded(if (focused) Color.rgb(174, 33, 42) else Color.rgb(34, 39, 49), 11)
-            }
-        }
-
-    private fun text(value: String, size: Float, color: Int, bold: Boolean) =
-        TextView(this).apply {
-            text = value
-            textSize = size
-            setTextColor(color)
-            if (bold) typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-            maxLines = 2
-            gravity = Gravity.CENTER_VERTICAL
-        }
-
-    private fun rounded(color: Int, radiusDp: Int) = GradientDrawable().apply {
-        setColor(color)
-        cornerRadius = dp(radiusDp).toFloat()
-    }
-
-    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
-
-    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (event.action == KeyEvent.ACTION_DOWN) {
-            when (event.keyCode) {
-                KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
-                    togglePlayback()
-                    return true
-                }
-                KeyEvent.KEYCODE_MEDIA_PLAY -> {
-                    player?.play()
-                    showControls()
-                    return true
-                }
-                KeyEvent.KEYCODE_MEDIA_PAUSE -> {
-                    player?.pause()
-                    showControls()
-                    return true
-                }
-                KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_INFO -> {
-                    showSettingsPanel()
-                    return true
-                }
-                KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> {
-                    if (!panelVisible) showControls()
-                }
-                KeyEvent.KEYCODE_DPAD_LEFT -> {
-                    if (!panelVisible && controls.visibility != View.VISIBLE) {
-                        seekRelative(-10_000)
-                        return true
-                    }
-                }
-                KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                    if (!panelVisible && controls.visibility != View.VISIBLE) {
-                        seekRelative(10_000)
-                        return true
-                    }
-                }
-                KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
-                    if (!panelVisible && controls.visibility != View.VISIBLE) {
-                        togglePlayback()
-                        return true
-                    }
-                }
-            }
-        }
-        return super.dispatchKeyEvent(event)
-    }
-
-    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
-        if (keyCode == KeyEvent.KEYCODE_BACK && panelVisible) {
-            closePanel()
-            showControls()
-            return true
-        }
-        if (keyCode == KeyEvent.KEYCODE_BACK && controlsVisible) {
-            hideControls()
-            return true
-        }
-        return super.onKeyDown(keyCode, event)
-    }
-
-    private fun togglePlayback() {
-        player?.let { if (it.isPlaying) it.pause() else it.play() }
-        showControls()
-    }
-
-    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
-        super.onConfigurationChanged(newConfig)
-        if (::topText.isInitialized) {
-            topText.maxWidth = dp(if (isCompactLayout) 190 else 760)
-        }
-        if (::controls.isInitialized) {
-            val lp = controls.layoutParams as FrameLayout.LayoutParams
-            lp.setMargins(
-                dp(if (isCompactLayout) 10 else 22), 0,
-                dp(if (isCompactLayout) 10 else 22),
-                dp(if (isCompactLayout) 10 else 18)
-            )
-            controls.layoutParams = lp
-            if (controlsVisible) buildControls()
-        }
-        if (::sidePanelScroll.isInitialized) {
-            val lp = sidePanelScroll.layoutParams as FrameLayout.LayoutParams
-            val widthDp = (resources.displayMetrics.widthPixels / resources.displayMetrics.density).toInt()
-            lp.width = dp(minOf(380, widthDp - if (isCompactLayout) 24 else 48).coerceAtLeast(240))
-            sidePanelScroll.layoutParams = lp
-        }
+    override fun onPause() {
+        activeWebView?.onPause()
+        super.onPause()
     }
 
     override fun onResume() {
         super.onResume()
-        if (::webView.isInitialized && webView.visibility == View.VISIBLE) webView.onResume()
-    }
-
-    override fun onPause() {
-        if (::webView.isInitialized) webView.onPause()
-        super.onPause()
+        activeWebView?.onResume()
     }
 
     override fun onDestroy() {
-        main.removeCallbacksAndMessages(null)
-        playerView.player = null
-        player?.release()
-        player = null
-        if (::webView.isInitialized) webView.destroy()
-        io.shutdownNow()
+        activeWebView?.let { view ->
+            (view.parent as? ViewGroup)?.removeView(view)
+            view.stopLoading()
+            view.destroy()
+        }
+        activeWebView = null
         super.onDestroy()
     }
+}
+
+@Composable
+private fun SolovievTheme(content: @Composable () -> Unit) {
+    MaterialTheme(
+        colorScheme = darkColorScheme(
+            primary = Violet,
+            onPrimary = Bg,
+            secondary = Mint,
+            onSecondary = Bg,
+            tertiary = Pink,
+            background = Bg,
+            onBackground = MainText,
+            surface = SurfaceGlass,
+            onSurface = MainText,
+            surfaceVariant = Color(0xFF28283D),
+            onSurfaceVariant = Muted,
+            outline = Color(0xFF5C5878)
+        ),
+        content = content
+    )
+}
+
+@Composable
+private fun PlayerApp(
+    onWebViewCreated: (WebView) -> Unit,
+    onKeepScreenOnChanged: (Boolean) -> Unit,
+    onOpenExternal: (String) -> Unit
+) {
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences("soloviev_ui", 0) }
+    var tab by rememberSaveable { mutableStateOf(AppTab.LIVE) }
+    var titleVisible by remember { mutableStateOf(prefs.getBoolean("title_visible", true)) }
+    var keepScreenOn by remember { mutableStateOf(prefs.getBoolean("keep_screen_on", true)) }
+    var reloadToken by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(keepScreenOn) {
+        prefs.edit().putBoolean("keep_screen_on", keepScreenOn).apply()
+        onKeepScreenOnChanged(keepScreenOn)
+    }
+    LaunchedEffect(titleVisible) {
+        prefs.edit().putBoolean("title_visible", titleVisible).apply()
+    }
+
+    BackHandler(enabled = tab != AppTab.LIVE) {
+        tab = AppTab.LIVE
+    }
+
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(
+                Brush.verticalGradient(
+                    listOf(Color(0xFF0D0E18), Bg, Color(0xFF141522))
+                )
+            )
+            .drawBehind {
+                drawCircle(
+                    Brush.radialGradient(
+                        listOf(Violet.copy(alpha = 0.13f), Color.Transparent),
+                        center = androidx.compose.ui.geometry.Offset(size.width * 0.08f, size.height * 0.06f),
+                        radius = size.width * 0.72f
+                    )
+                )
+                drawCircle(
+                    Brush.radialGradient(
+                        listOf(Mint.copy(alpha = 0.075f), Color.Transparent),
+                        center = androidx.compose.ui.geometry.Offset(size.width * 0.94f, size.height * 0.55f),
+                        radius = size.width * 0.66f
+                    )
+                )
+            }
+    ) {
+        Column(
+            Modifier
+                .fillMaxSize()
+                .systemBarsPadding()
+                .navigationBarsPadding()
+                .padding(horizontal = 16.dp)
+        ) {
+            if (titleVisible) {
+                TopBar()
+            }
+
+            AnimatedContent(
+                targetState = tab,
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                transitionSpec = {
+                    (fadeIn(tween(230)) + slideInHorizontally { it / 22 }) togetherWith
+                        (fadeOut(tween(160)) + slideOutHorizontally { -it / 24 })
+                },
+                label = "mainTab"
+            ) { selected ->
+                when (selected) {
+                    AppTab.LIVE -> LiveScreen(
+                        reloadToken = reloadToken,
+                        onReload = { reloadToken++ },
+                        onArchive = { tab = AppTab.ARCHIVE },
+                        onWebViewCreated = onWebViewCreated,
+                        onOpenExternal = onOpenExternal
+                    )
+                    AppTab.ARCHIVE -> ArchiveScreen(
+                        reloadToken = reloadToken,
+                        onReload = { reloadToken++ },
+                        onWebViewCreated = onWebViewCreated,
+                        onOpenExternal = onOpenExternal
+                    )
+                    AppTab.SETTINGS -> SettingsScreen(
+                        titleVisible = titleVisible,
+                        onTitleVisibleChange = { titleVisible = it },
+                        keepScreenOn = keepScreenOn,
+                        onKeepScreenOnChange = { keepScreenOn = it },
+                        onArchive = { tab = AppTab.ARCHIVE },
+                        onOpenExternal = onOpenExternal
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(9.dp))
+            LiquidNavigationBar(
+                selected = tab,
+                onSelected = { tab = it }
+            )
+            Spacer(Modifier.height(8.dp))
+        }
+    }
+}
+
+@Composable
+private fun TopBar() {
+    Row(
+        Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 13.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            Modifier
+                .size(48.dp)
+                .clip(RoundedCornerShape(17.dp))
+                .background(
+                    Brush.linearGradient(
+                        listOf(Color.White.copy(alpha = 0.19f), Violet.copy(alpha = 0.18f), Mint.copy(alpha = 0.11f))
+                    )
+                )
+                .border(
+                    1.dp,
+                    Brush.linearGradient(listOf(Color.White.copy(alpha = 0.35f), Violet.copy(alpha = 0.26f), Mint.copy(alpha = 0.2f))),
+                    RoundedCornerShape(17.dp)
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(Icons.Default.LiveTv, contentDescription = null, tint = Violet, modifier = Modifier.size(25.dp))
+        }
+        Column(Modifier.weight(1f).padding(start = 12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("СОЛОВЬЁВ", color = MainText, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.1.sp)
+                Text(" LIVE", color = Mint, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.6.sp)
+            }
+            Text("Прямой эфир телеканала", color = Muted, fontSize = 11.sp)
+        }
+        Row(
+            Modifier
+                .clip(CircleShape)
+                .background(Color(0xFF4A1E33).copy(alpha = 0.74f))
+                .border(1.dp, Pink.copy(alpha = 0.22f), CircleShape)
+                .padding(horizontal = 11.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(Modifier.size(7.dp).clip(CircleShape).background(Pink))
+            Text("  LIVE", color = Pink, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+        }
+    }
+}
+
+@Composable
+private fun LiveScreen(
+    reloadToken: Int,
+    onReload: () -> Unit,
+    onArchive: () -> Unit,
+    onWebViewCreated: (WebView) -> Unit,
+    onOpenExternal: (String) -> Unit
+) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val wide = maxWidth >= 900.dp
+        if (wide) {
+            Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                Column(Modifier.weight(1.7f).fillMaxHeight()) {
+                    PlayerCard(
+                        url = RUTUBE_EMBED_URL,
+                        reloadToken = reloadToken,
+                        onWebViewCreated = onWebViewCreated,
+                        modifier = Modifier.fillMaxWidth().weight(1f)
+                    )
+                }
+                Column(
+                    Modifier.weight(0.82f).fillMaxHeight().verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(13.dp)
+                ) {
+                    LiveInfoCard()
+                    PlayerActions(onReload, onArchive, onOpenExternal)
+                    QualityHelpCard()
+                }
+            }
+        } else {
+            Column(
+                Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(13.dp)
+            ) {
+                PlayerCard(
+                    url = RUTUBE_EMBED_URL,
+                    reloadToken = reloadToken,
+                    onWebViewCreated = onWebViewCreated,
+                    modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f)
+                )
+                LiveInfoCard()
+                PlayerActions(onReload, onArchive, onOpenExternal)
+                QualityHelpCard()
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlayerCard(
+    url: String,
+    reloadToken: Int,
+    onWebViewCreated: (WebView) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var pageState by remember(url, reloadToken) { mutableStateOf(BrowserState.LOADING) }
+    Box(
+        modifier
+            .clip(RoundedCornerShape(27.dp))
+            .background(Color.Black)
+            .border(
+                1.dp,
+                Brush.linearGradient(listOf(Color.White.copy(alpha = 0.34f), Violet.copy(alpha = 0.28f), Mint.copy(alpha = 0.18f))),
+                RoundedCornerShape(27.dp)
+            )
+    ) {
+        BrowserSurface(
+            url = url,
+            reloadToken = reloadToken,
+            modifier = Modifier.fillMaxSize(),
+            onState = { pageState = it },
+            onWebViewCreated = onWebViewCreated
+        )
+        if (pageState == BrowserState.LOADING) {
+            Box(
+                Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.36f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    CircularProgressIndicator(color = Violet, strokeWidth = 2.5.dp, modifier = Modifier.size(32.dp))
+                    Text("Подключаем прямой эфир…", color = Color.White.copy(alpha = 0.88f), fontSize = 12.sp)
+                }
+            }
+        } else if (pageState == BrowserState.ERROR) {
+            Box(
+                Modifier.fillMaxSize().background(Color(0xEE10101B)).padding(18.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(Icons.Default.Info, contentDescription = null, tint = Pink, modifier = Modifier.size(30.dp))
+                    Text("Плеер не загрузился", color = MainText, fontWeight = FontWeight.Bold)
+                    Text("Проверь подключение и повтори загрузку.", color = Muted, fontSize = 11.sp)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LiveInfoCard() {
+    GlassPanel(Modifier.fillMaxWidth(), padding = 17.dp) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier.size(40.dp).clip(RoundedCornerShape(14.dp)).background(Mint.copy(alpha = 0.13f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Default.CheckCircle, contentDescription = null, tint = Mint, modifier = Modifier.size(21.dp))
+            }
+            Column(Modifier.weight(1f).padding(start = 11.dp)) {
+                Text("Сейчас в эфире", color = Muted, fontSize = 11.sp)
+                Text("Соловьёв LIVE", color = MainText, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+            }
+            Text("RUTUBE", color = Mint, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+        }
+        Spacer(Modifier.height(12.dp))
+        Text(
+            "Круглосуточная трансляция. Управление воспроизведением находится в самом видеоплеере.",
+            color = Muted,
+            fontSize = 12.sp,
+            lineHeight = 17.sp
+        )
+    }
+}
+
+@Composable
+private fun PlayerActions(
+    onReload: () -> Unit,
+    onArchive: () -> Unit,
+    onOpenExternal: (String) -> Unit
+) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+        GlassActionButton(
+            text = "Обновить эфир",
+            icon = Icons.Default.Refresh,
+            modifier = Modifier.weight(1f),
+            accent = Violet,
+            onClick = onReload
+        )
+        GlassActionButton(
+            text = "Архив",
+            icon = Icons.Default.Archive,
+            modifier = Modifier.weight(0.76f),
+            accent = Mint,
+            onClick = onArchive
+        )
+    }
+}
+
+@Composable
+private fun QualityHelpCard() {
+    GlassPanel(Modifier.fillMaxWidth(), padding = 15.dp) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Default.Tune, contentDescription = null, tint = Violet, modifier = Modifier.size(19.dp))
+            Text("Качество и перемотка", color = MainText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 9.dp))
+        }
+        Text(
+            "Нажми на видео и открой настройки плеера. Там доступны качество, пауза и перемотка, когда их предоставляет трансляция.",
+            color = Muted,
+            fontSize = 11.sp,
+            lineHeight = 16.sp,
+            modifier = Modifier.padding(top = 7.dp)
+        )
+    }
+}
+
+@Composable
+private fun ArchiveScreen(
+    reloadToken: Int,
+    onReload: () -> Unit,
+    onWebViewCreated: (WebView) -> Unit,
+    onOpenExternal: (String) -> Unit
+) {
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(11.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Архив эфиров", color = MainText, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                Text("Записи трансляций канала", color = Muted, fontSize = 11.sp)
+            }
+            GlassIconButton(
+                icon = Icons.Default.Refresh,
+                description = "Обновить архив",
+                onClick = onReload
+            )
+            Spacer(Modifier.size(8.dp))
+            GlassIconButton(
+                icon = Icons.Default.OpenInNew,
+                description = "Открыть архив снаружи",
+                onClick = { onOpenExternal(VK_ARCHIVE_URL) }
+            )
+        }
+        Box(
+            Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(25.dp))
+                .background(Color(0xFF11121B))
+                .border(
+                    1.dp,
+                    Brush.linearGradient(listOf(Color.White.copy(alpha = 0.27f), Violet.copy(alpha = 0.2f), Mint.copy(alpha = 0.14f))),
+                    RoundedCornerShape(25.dp)
+                )
+        ) {
+            var pageState by remember(reloadToken) { mutableStateOf(BrowserState.LOADING) }
+            BrowserSurface(
+                url = VK_ARCHIVE_URL,
+                reloadToken = reloadToken,
+                modifier = Modifier.fillMaxSize(),
+                onState = { pageState = it },
+                onWebViewCreated = onWebViewCreated
+            )
+            if (pageState == BrowserState.LOADING) {
+                Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.28f)), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(color = Violet, strokeWidth = 2.5.dp)
+                }
+            } else if (pageState == BrowserState.ERROR) {
+                Column(
+                    Modifier.align(Alignment.Center).padding(20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(Icons.Default.Info, null, tint = Pink, modifier = Modifier.size(30.dp))
+                    Text("Архив сейчас недоступен", color = MainText, fontWeight = FontWeight.Bold)
+                    Text("Попробуй обновить страницу или открыть её отдельно.", color = Muted, fontSize = 11.sp)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsScreen(
+    titleVisible: Boolean,
+    onTitleVisibleChange: (Boolean) -> Unit,
+    keepScreenOn: Boolean,
+    onKeepScreenOnChange: (Boolean) -> Unit,
+    onArchive: () -> Unit,
+    onOpenExternal: (String) -> Unit
+) {
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).widthIn(max = 850.dp),
+        verticalArrangement = Arrangement.spacedBy(13.dp)
+    ) {
+        Column {
+            Text("Настройки", color = MainText, fontSize = 21.sp, fontWeight = FontWeight.Bold)
+            Text("Настрой внешний вид и поведение плеера", color = Muted, fontSize = 11.sp)
+        }
+        GlassPanel(Modifier.fillMaxWidth(), padding = 16.dp) {
+            SettingToggle(
+                title = "Название программы",
+                subtitle = "Показывать верхнюю панель с названием канала",
+                checked = titleVisible,
+                onCheckedChange = onTitleVisibleChange
+            )
+            Spacer(Modifier.height(9.dp))
+            Box(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.07f)))
+            Spacer(Modifier.height(9.dp))
+            SettingToggle(
+                title = "Не выключать экран",
+                subtitle = "Экран остаётся включённым во время просмотра",
+                checked = keepScreenOn,
+                onCheckedChange = onKeepScreenOnChange
+            )
+        }
+        GlassPanel(Modifier.fillMaxWidth(), padding = 16.dp) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = Violet, modifier = Modifier.size(20.dp))
+                Text("Управление видео", color = MainText, fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 9.dp))
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "Качество, пауза и перемотка доступны в меню самого RUTUBE-плеера. Для Android TV используй стрелки пульта и кнопку OK.",
+                color = Muted,
+                fontSize = 11.sp,
+                lineHeight = 17.sp
+            )
+        }
+        GlassActionButton(
+            text = "Открыть прямой эфир в RUTUBE",
+            icon = Icons.Default.OpenInNew,
+            modifier = Modifier.fillMaxWidth(),
+            accent = Mint,
+            onClick = { onOpenExternal(RUTUBE_LIVE_URL) }
+        )
+        GlassActionButton(
+            text = "Перейти к архиву",
+            icon = Icons.Default.Archive,
+            modifier = Modifier.fillMaxWidth(),
+            accent = Violet,
+            onClick = onArchive
+        )
+        Text("Soloviev Live TV · версия приложения 1.1.0", color = Muted.copy(alpha = 0.72f), fontSize = 10.sp, modifier = Modifier.padding(start = 3.dp, top = 2.dp))
+    }
+}
+
+@Composable
+private fun SettingToggle(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Row(
+        Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f).padding(end = 10.dp)) {
+            Text(title, color = MainText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            Text(subtitle, color = Muted, fontSize = 10.sp, lineHeight = 14.sp)
+        }
+        Switch(checked = checked, onCheckedChange = onCheckedChange)
+    }
+}
+
+@Composable
+private fun BrowserSurface(
+    url: String,
+    reloadToken: Int,
+    modifier: Modifier = Modifier,
+    onState: (BrowserState) -> Unit,
+    onWebViewCreated: (WebView) -> Unit
+) {
+    val context = LocalContext.current
+    AndroidView(
+        modifier = modifier,
+        factory = { ctx ->
+            WebView(ctx).apply {
+                setBackgroundColor(AndroidColor.BLACK)
+                settings.javaScriptEnabled = true
+                settings.domStorageEnabled = true
+                settings.mediaPlaybackRequiresUserGesture = false
+                settings.loadsImagesAutomatically = true
+                settings.cacheMode = WebSettings.LOAD_DEFAULT
+                settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                settings.javaScriptCanOpenWindowsAutomatically = false
+                settings.setSupportMultipleWindows(false)
+                settings.allowFileAccess = false
+                settings.allowContentAccess = true
+                webChromeClient = WebChromeClient()
+                webViewClient = object : WebViewClient() {
+                    override fun onPageStarted(view: WebView?, pageUrl: String?, favicon: android.graphics.Bitmap?) {
+                        onState(BrowserState.LOADING)
+                    }
+
+                    override fun onPageFinished(view: WebView?, pageUrl: String?) {
+                        onState(BrowserState.READY)
+                    }
+
+                    override fun onReceivedError(
+                        view: WebView?,
+                        request: WebResourceRequest?,
+                        error: android.webkit.WebResourceError?
+                    ) {
+                        if (request?.isForMainFrame == true) onState(BrowserState.ERROR)
+                    }
+
+                    override fun onReceivedHttpError(
+                        view: WebView?,
+                        request: WebResourceRequest?,
+                        errorResponse: android.webkit.WebResourceResponse?
+                    ) {
+                        if (request?.isForMainFrame == true && (errorResponse?.statusCode ?: 200) >= 400) {
+                            onState(BrowserState.ERROR)
+                        }
+                    }
+                }
+                CookieManager.getInstance().setAcceptCookie(true)
+                CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+                tag = url + "|" + reloadToken
+                onWebViewCreated(this)
+                loadUrl(url)
+            }
+        },
+        update = { view ->
+            val requestTag = url + "|" + reloadToken
+            if (view.tag != requestTag) {
+                view.tag = requestTag
+                onState(BrowserState.LOADING)
+                view.loadUrl(url)
+            }
+        }
+    )
+}
+
+@Composable
+private fun LiquidNavigationBar(
+    selected: AppTab,
+    onSelected: (AppTab) -> Unit
+) {
+    GlassPanel(
+        modifier = Modifier.fillMaxWidth(),
+        padding = 5.dp,
+        shape = RoundedCornerShape(25.dp)
+    ) {
+        Row(
+            Modifier.fillMaxWidth().height(61.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            NavItem(
+                modifier = Modifier.weight(1f),
+                label = "Эфир",
+                icon = Icons.Default.LiveTv,
+                selected = selected == AppTab.LIVE,
+                accent = Violet,
+                onClick = { onSelected(AppTab.LIVE) }
+            )
+            NavItem(
+                modifier = Modifier.weight(1f),
+                label = "Архив",
+                icon = Icons.Default.Archive,
+                selected = selected == AppTab.ARCHIVE,
+                accent = Mint,
+                onClick = { onSelected(AppTab.ARCHIVE) }
+            )
+            NavItem(
+                modifier = Modifier.weight(1f),
+                label = "Настройки",
+                icon = Icons.Default.Settings,
+                selected = selected == AppTab.SETTINGS,
+                accent = Pink,
+                onClick = { onSelected(AppTab.SETTINGS) }
+            )
+        }
+    }
+}
+
+@Composable
+private fun NavItem(
+    modifier: Modifier,
+    label: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    selected: Boolean,
+    accent: Color,
+    onClick: () -> Unit
+) {
+    val emphasis by animateFloatAsState(
+        targetValue = if (selected) 1f else 0.73f,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = 420f),
+        label = "navigationEmphasis"
+    )
+    Column(
+        modifier
+            .fillMaxHeight()
+            .clip(RoundedCornerShape(19.dp))
+            .background(
+                if (selected) Brush.linearGradient(
+                    listOf(Color.White.copy(alpha = 0.17f), accent.copy(alpha = 0.16f), Color.White.copy(alpha = 0.06f))
+                ) else Brush.linearGradient(listOf(Color.Transparent, Color.Transparent))
+            )
+            .border(
+                if (selected) 1.dp else 0.dp,
+                if (selected) Brush.linearGradient(listOf(Color.White.copy(alpha = 0.27f), accent.copy(alpha = 0.23f))) else Brush.linearGradient(listOf(Color.Transparent, Color.Transparent)),
+                RoundedCornerShape(19.dp)
+            )
+            .clickable(onClick = onClick)
+            .focusable()
+            .graphicsLayer { alpha = emphasis },
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Icon(icon, contentDescription = label, tint = if (selected) accent else Muted, modifier = Modifier.size(20.dp))
+        Text(label, color = if (selected) MainText else Muted, fontSize = 10.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium, modifier = Modifier.padding(top = 3.dp))
+    }
+}
+
+@Composable
+private fun GlassActionButton(
+    text: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    modifier: Modifier = Modifier,
+    accent: Color = Violet,
+    onClick: () -> Unit
+) {
+    var focused by remember { mutableStateOf(false) }
+    Row(
+        modifier
+            .clip(RoundedCornerShape(19.dp))
+            .background(
+                Brush.linearGradient(
+                    listOf(
+                        Color.White.copy(alpha = if (focused) 0.21f else 0.13f),
+                        accent.copy(alpha = if (focused) 0.18f else 0.10f),
+                        Color.White.copy(alpha = 0.055f)
+                    )
+                )
+            )
+            .border(
+                1.dp,
+                Brush.linearGradient(listOf(Color.White.copy(alpha = if (focused) 0.4f else 0.22f), accent.copy(alpha = 0.24f))),
+                RoundedCornerShape(19.dp)
+            )
+            .clickable(onClick = onClick)
+            .onPreviewKeyEvent { false }
+            .focusable()
+            .padding(horizontal = 12.dp, vertical = 13.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center
+    ) {
+        Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
+        Text(text, color = MainText, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 7.dp))
+    }
+}
+
+@Composable
+private fun GlassIconButton(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    description: String,
+    onClick: () -> Unit
+) {
+    Box(
+        Modifier
+            .size(42.dp)
+            .clip(RoundedCornerShape(15.dp))
+            .background(Brush.linearGradient(listOf(Color.White.copy(alpha = 0.14f), Violet.copy(alpha = 0.12f))))
+            .border(1.dp, Color.White.copy(alpha = 0.17f), RoundedCornerShape(15.dp))
+            .clickable(onClick = onClick)
+            .focusable(),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(icon, contentDescription = description, tint = MainText, modifier = Modifier.size(19.dp))
+    }
+}
+
+@Composable
+private fun GlassPanel(
+    modifier: Modifier = Modifier,
+    padding: androidx.compose.ui.unit.Dp = 16.dp,
+    shape: RoundedCornerShape = RoundedCornerShape(27.dp),
+    content: @Composable ColumnScope.() -> Unit
+) {
+    Column(
+        modifier
+            .clip(shape)
+            .background(
+                Brush.linearGradient(
+                    listOf(
+                        Color.White.copy(alpha = 0.105f),
+                        Color(0xFF1D2031).copy(alpha = 0.88f),
+                        Color(0xFF242A3B).copy(alpha = 0.82f)
+                    )
+                )
+            )
+            .border(
+                1.dp,
+                Brush.linearGradient(
+                    listOf(
+                        Color.White.copy(alpha = 0.30f),
+                        Violet.copy(alpha = 0.20f),
+                        Mint.copy(alpha = 0.15f)
+                    )
+                ),
+                shape
+            )
+            .padding(padding),
+        verticalArrangement = Arrangement.spacedBy(7.dp),
+        content = content
+    )
 }
