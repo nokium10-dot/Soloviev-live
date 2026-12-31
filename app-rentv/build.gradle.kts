@@ -12,8 +12,8 @@ android {
         applicationId = "tv.rentv.live.box4"
         minSdk = 26
         targetSdk = 37
-        versionCode = 11
-        versionName = "1.1.0"
+        versionCode = 12
+        versionName = "1.2.0"
     }
 
     compileOptions {
