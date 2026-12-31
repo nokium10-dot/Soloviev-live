@@ -323,6 +323,45 @@ private fun RenTvScreen(
                                 })();
                             """.trimIndent()
                             evaluateJavascript(autoplayScript, null)
+                            // Automatically dismiss the REN TV cookie-consent banner when it appears.
+                            // The site can inject the banner after the initial page load, so observe DOM changes.
+                            val cookieConsentScript = """
+                                (function() {
+                                    if (window.__renCookieAutoAcceptInstalled) return;
+                                    window.__renCookieAutoAcceptInstalled = true;
+                                    function acceptCookieNotice() {
+                                        var candidates = Array.from(document.querySelectorAll(
+                                            'button, [role="button"], input[type="button"], input[type="submit"], a'
+                                        ));
+                                        for (var i = 0; i < candidates.length; i++) {
+                                            var element = candidates[i];
+                                            var text = ((element.innerText || element.value || '') + ' ' +
+                                                (element.getAttribute('aria-label') || '') + ' ' +
+                                                (element.getAttribute('title') || '')).replace(/\\s+/g, ' ').trim().toLowerCase();
+                                            var rect = element.getBoundingClientRect();
+                                            var visible = rect.width > 0 && rect.height > 0 &&
+                                                getComputedStyle(element).visibility !== 'hidden' &&
+                                                getComputedStyle(element).display !== 'none';
+                                            if (visible && /^(понятно|принять|хорошо|согласен|accept|agree|ok)$/.test(text)) {
+                                                element.click();
+                                                return true;
+                                            }
+                                        }
+                                        return false;
+                                    }
+                                    acceptCookieNotice();
+                                    var observer = new MutationObserver(function() { acceptCookieNotice(); });
+                                    if (document.documentElement) {
+                                        observer.observe(document.documentElement, {childList: true, subtree: true, attributes: true});
+                                    }
+                                    var attempts = 0;
+                                    var timer = setInterval(function() {
+                                        attempts++;
+                                        if (acceptCookieNotice() || attempts >= 30) clearInterval(timer);
+                                    }, 500);
+                                })();
+                            """.trimIndent()
+                            evaluateJavascript(cookieConsentScript, null)
                         }
 
                         override fun onReceivedError(
