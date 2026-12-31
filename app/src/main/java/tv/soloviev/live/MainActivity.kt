@@ -1,27 +1,49 @@
+@file:OptIn(androidx.media3.common.util.UnstableApi::class)
+
 package tv.soloviev.live
 
+import android.content.pm.ActivityInfo
 import android.os.Bundle
 import android.view.View
 import android.view.WindowManager
 import android.webkit.CookieManager
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -29,62 +51,67 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.TrackGroup
+import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.common.Tracks
+import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.PlayerView
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
 
-private const val LIVE_EMBED_HTML = """
-<!doctype html>
-<html>
-<head>
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
-<style>
-html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#000}
-iframe{position:absolute;inset:0;width:100%;height:100%;border:0;background:#000}
-</style>
-</head>
-<body>
-<iframe id="live"
- src="https://rutube.ru/play/embed/c9b87c0b00cfff9b37f95b9c8e4eed42?autoplay=true&autostartmute=false&skinColor=000000&q=720"
- allow="autoplay; fullscreen; picture-in-picture; encrypted-media; clipboard-write"
- allowfullscreen
- referrerpolicy="strict-origin-when-cross-origin"></iframe>
-<script>
-(function(){
-  var frame=document.getElementById('live');
-  var started=false;
-  function send(type){
-    try {
-      if(frame && frame.contentWindow){
-        frame.contentWindow.postMessage(JSON.stringify({type:type,data:{}}),'*');
-      }
-    } catch(e) {}
-  }
-  window.pauseStream=function(){send('player:pause');};
-  window.playStream=function(){send('player:play');};
-  window.addEventListener('message',function(event){
-    if(!frame || event.source!==frame.contentWindow) return;
-    var message=event.data;
-    try { if(typeof message==='string') message=JSON.parse(message); } catch(e) { return; }
-    if(message && message.type==='player:ready' && !started){
-      started=true;
-      setTimeout(function(){window.playStream();},250);
-    }
-  });
-})();
-</script>
-</body>
-</html>
-"""
+private const val VK_API_URL = "https://api.live.vkvideo.ru/v1/blog/solovievlive/public_video_stream"
+private const val VK_CHANNEL_REFERER = "https://live.vkvideo.ru/solovievlive"
+private const val VK_EMBED_URL = "https://live.vkvideo.ru/app/embed/solovievlive?autoplay=true"
+
+private data class VideoQuality(
+    val label: String,
+    val trackGroup: TrackGroup,
+    val trackIndex: Int,
+    val height: Int
+)
 
 class MainActivity : ComponentActivity() {
-    private var playerWebView: WebView? = null
+    private var activePlayer: ExoPlayer? = null
+    private var fallbackWebView: WebView? = null
+    private var resumeAfterPause = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        @Suppress("DEPRECATION")
+        applyImmersiveMode()
+
+        setContent {
+            MaterialTheme {
+                LiveScreen(
+                    onPlayerCreated = { activePlayer = it },
+                    onWebViewCreated = { fallbackWebView = it }
+                )
+            }
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun applyImmersiveMode() {
         window.decorView.systemUiVisibility = (
             View.SYSTEM_UI_FLAG_FULLSCREEN or
                 View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
@@ -93,100 +120,395 @@ class MainActivity : ComponentActivity() {
                 View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
                 View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
             )
-        setContent {
-            MinimalLivePlayer(
-                onWebViewCreated = { playerWebView = it }
-            )
-        }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) applyImmersiveMode()
     }
 
     override fun onPause() {
-        playerWebView?.onPause()
+        resumeAfterPause = activePlayer?.playWhenReady == true
+        activePlayer?.pause()
+        fallbackWebView?.onPause()
         super.onPause()
     }
 
     override fun onResume() {
         super.onResume()
-        playerWebView?.onResume()
-    }
-
-    override fun onDestroy() {
-        playerWebView?.apply {
-            stopLoading()
-            loadUrl("about:blank")
-            removeAllViews()
-            destroy()
+        fallbackWebView?.onResume()
+        if (resumeAfterPause) {
+            activePlayer?.play()
+            resumeAfterPause = false
         }
-        playerWebView = null
-        super.onDestroy()
     }
 }
 
 @Composable
-private fun MinimalLivePlayer(onWebViewCreated: (WebView) -> Unit) {
-    var isPlaying by remember { mutableStateOf(true) }
-    var webView by remember { mutableStateOf<WebView?>(null) }
+private fun LiveScreen(
+    onPlayerCreated: (ExoPlayer?) -> Unit,
+    onWebViewCreated: (WebView?) -> Unit
+) {
+    val context = LocalContext.current
+    val httpFactory = remember {
+        DefaultHttpDataSource.Factory()
+            .setAllowCrossProtocolRedirects(true)
+            .setDefaultRequestProperties(
+                mapOf(
+                    "Referer" to VK_CHANNEL_REFERER,
+                    "Origin" to "https://live.vkvideo.ru",
+                    "User-Agent" to "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36"
+                )
+            )
+    }
+    val player = remember {
+        ExoPlayer.Builder(context)
+            .setMediaSourceFactory(DefaultMediaSourceFactory(httpFactory))
+            .build()
+            .also(onPlayerCreated)
+    }
+
+    var useEmbedFallback by remember { mutableStateOf(false) }
+    var isLoading by remember { mutableStateOf(true) }
+    var controlsVisible by remember { mutableStateOf(false) }
+    var qualityMenuExpanded by remember { mutableStateOf(false) }
+    var interactionToken by remember { mutableStateOf(0) }
+    var selectedQuality by remember { mutableStateOf("Авто") }
+    var qualities by remember { mutableStateOf(emptyList<VideoQuality>()) }
+
+    fun revealControls() {
+        controlsVisible = true
+        interactionToken++
+    }
+
+    DisposableEffect(player) {
+        val listener = object : Player.Listener {
+            override fun onTracksChanged(tracks: Tracks) {
+                qualities = extractVideoQualities(tracks)
+            }
+
+            override fun onPlayerError(error: PlaybackException) {
+                isLoading = false
+                useEmbedFallback = true
+            }
+        }
+        player.addListener(listener)
+        onDispose {
+            player.removeListener(listener)
+            player.release()
+            onPlayerCreated(null)
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        try {
+            val streamUrl = withContext(Dispatchers.IO) { fetchLiveHlsUrl() }
+            player.setMediaItem(MediaItem.fromUri(streamUrl))
+            player.prepare()
+            player.play()
+        } catch (_: Exception) {
+            useEmbedFallback = true
+        } finally {
+            isLoading = false
+        }
+    }
+
+    LaunchedEffect(controlsVisible, interactionToken, useEmbedFallback) {
+        if (controlsVisible && !useEmbedFallback) {
+            delay(5_000)
+            controlsVisible = false
+            qualityMenuExpanded = false
+        }
+    }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Black)
     ) {
-        AndroidView(
-            modifier = Modifier.fillMaxSize(),
-            factory = { context ->
-                WebView(context).apply {
-                    setBackgroundColor(android.graphics.Color.BLACK)
-                    setLayerType(View.LAYER_TYPE_HARDWARE, null)
-                    settings.javaScriptEnabled = true
-                    settings.domStorageEnabled = true
-                    settings.loadsImagesAutomatically = true
-                    settings.mediaPlaybackRequiresUserGesture = false
-                    settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-                    settings.setSupportMultipleWindows(false)
-                    settings.cacheMode = WebSettings.LOAD_DEFAULT
-                    overScrollMode = View.OVER_SCROLL_NEVER
-                    webChromeClient = WebChromeClient()
-                    webViewClient = WebViewClient()
-                    CookieManager.getInstance().setAcceptCookie(true)
-                    CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
-                    webView = this
-                    onWebViewCreated(this)
-                    loadDataWithBaseURL(
-                        "https://rutube.ru/",
-                        LIVE_EMBED_HTML,
-                        "text/html",
-                        "UTF-8",
-                        null
-                    )
-                }
-            },
-            update = {}
-        )
-
-        Box(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(bottom = 18.dp)
-                .size(58.dp)
-                .clip(CircleShape)
-                .background(Color(0xB51B1B1B))
-                .clickable {
-                    isPlaying = !isPlaying
-                    val command = if (isPlaying) "playStream" else "pauseStream"
-                    webView?.evaluateJavascript(
-                        "window.$command && window.$command();",
-                        null
-                    )
+        if (useEmbedFallback) {
+            AndroidView(
+                modifier = Modifier.fillMaxSize(),
+                factory = { viewContext ->
+                    WebView(viewContext).apply {
+                        setBackgroundColor(android.graphics.Color.BLACK)
+                        setLayerType(View.LAYER_TYPE_HARDWARE, null)
+                        settings.javaScriptEnabled = true
+                        settings.domStorageEnabled = true
+                        settings.loadsImagesAutomatically = true
+                        settings.mediaPlaybackRequiresUserGesture = false
+                        settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                        settings.setSupportMultipleWindows(false)
+                        settings.cacheMode = WebSettings.LOAD_DEFAULT
+                        overScrollMode = View.OVER_SCROLL_NEVER
+                        webChromeClient = WebChromeClient()
+                        webViewClient = object : WebViewClient() {
+                            override fun shouldOverrideUrlLoading(
+                                view: WebView,
+                                request: WebResourceRequest
+                            ): Boolean {
+                                val scheme = request.url.scheme
+                                return scheme != "http" && scheme != "https"
+                            }
+                        }
+                        CookieManager.getInstance().setAcceptCookie(true)
+                        CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+                        onWebViewCreated(this)
+                        loadUrl(VK_EMBED_URL)
+                    }
                 },
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                contentDescription = if (isPlaying) "Пауза" else "Воспроизвести",
-                tint = Color.White,
-                modifier = Modifier.size(29.dp)
+                update = {}
             )
+        } else {
+            AndroidView(
+                modifier = Modifier.fillMaxSize(),
+                factory = { viewContext ->
+                    PlayerView(viewContext).apply {
+                        useController = false
+                        resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                        setShutterBackgroundColor(android.graphics.Color.BLACK)
+                        player = player
+                    }
+                },
+                update = { it.player = player }
+            )
+
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .pointerInput(Unit) {
+                        detectTapGestures { revealControls() }
+                    }
+            )
+
+            AnimatedVisibility(
+                visible = controlsVisible,
+                modifier = Modifier.fillMaxSize(),
+                enter = fadeIn(),
+                exit = fadeOut()
+            ) {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .align(Alignment.TopCenter)
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(Color(0xCC000000), Color(0x00000000))
+                                )
+                            )
+                            .padding(horizontal = 26.dp, vertical = 18.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(8.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0xFFFF4545))
+                            )
+                            Text(
+                                text = "  СОЛОВЬЁВ LIVE",
+                                color = Color.White,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 1.2.sp
+                            )
+                            Spacer(Modifier.weight(1f))
+                            Box {
+                                Surface(
+                                    onClick = {
+                                        qualityMenuExpanded = true
+                                        revealControls()
+                                    },
+                                    color = Color(0xCC20242D),
+                                    shape = RoundedCornerShape(24.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 15.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Settings,
+                                            contentDescription = "Качество",
+                                            tint = Color.White,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Text(
+                                            text = selectedQuality,
+                                            color = Color.White,
+                                            fontSize = 14.sp,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    }
+                                }
+                                DropdownMenu(
+                                    expanded = qualityMenuExpanded,
+                                    onDismissRequest = {
+                                        qualityMenuExpanded = false
+                                        revealControls()
+                                    }
+                                ) {
+                                    DropdownMenuItem(
+                                        text = { Text("Авто") },
+                                        onClick = {
+                                            player.trackSelectionParameters =
+                                                player.trackSelectionParameters.buildUpon()
+                                                    .clearOverridesOfType(C.TRACK_TYPE_VIDEO)
+                                                    .build()
+                                            selectedQuality = "Авто"
+                                            qualityMenuExpanded = false
+                                            revealControls()
+                                        }
+                                    )
+                                    qualities.forEach { quality ->
+                                        DropdownMenuItem(
+                                            text = { Text(quality.label) },
+                                            onClick = {
+                                                player.trackSelectionParameters =
+                                                    player.trackSelectionParameters.buildUpon()
+                                                        .clearOverridesOfType(C.TRACK_TYPE_VIDEO)
+                                                        .setOverrideForType(
+                                                            TrackSelectionOverride(
+                                                                quality.trackGroup,
+                                                                quality.trackIndex
+                                                            )
+                                                        )
+                                                        .build()
+                                                selectedQuality = quality.label
+                                                qualityMenuExpanded = false
+                                                revealControls()
+                                            }
+                                        )
+                                    }
+                                    if (qualities.isEmpty()) {
+                                        DropdownMenuItem(
+                                            text = { Text("Качество загружается…") },
+                                            onClick = {
+                                                qualityMenuExpanded = false
+                                                revealControls()
+                                            },
+                                            enabled = false
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Surface(
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .size(76.dp),
+                        shape = CircleShape,
+                        color = Color(0xD91B2028),
+                        onClick = {
+                            if (player.isPlaying) player.pause() else player.play()
+                            revealControls()
+                        }
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = if (player.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                contentDescription = if (player.isPlaying) "Пауза" else "Воспроизвести",
+                                tint = Color.White,
+                                modifier = Modifier.size(34.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        if (isLoading) {
+            Column(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .background(Color(0xB8000000), RoundedCornerShape(18.dp))
+                    .padding(horizontal = 24.dp, vertical = 20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                CircularProgressIndicator(
+                    color = Color.White,
+                    modifier = Modifier.size(34.dp),
+                    strokeWidth = 3.dp
+                )
+                Text(
+                    text = "Подключаем эфир VK Видео Live…",
+                    color = Color.White,
+                    fontSize = 14.sp
+                )
+            }
         }
     }
+}
+
+private fun fetchLiveHlsUrl(): String {
+    val connection = URL(VK_API_URL).openConnection() as HttpURLConnection
+    connection.requestMethod = "GET"
+    connection.connectTimeout = 18_000
+    connection.readTimeout = 18_000
+    connection.setRequestProperty("Accept", "application/json")
+    connection.setRequestProperty("Referer", VK_CHANNEL_REFERER)
+    connection.setRequestProperty("Origin", "https://live.vkvideo.ru")
+    connection.setRequestProperty(
+        "User-Agent",
+        "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36"
+    )
+
+    try {
+        val code = connection.responseCode
+        val bodyStream = if (code in 200..299) connection.inputStream else connection.errorStream
+        val body = bodyStream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+        if (code !in 200..299) {
+            throw IllegalStateException("VK API returned HTTP $code")
+        }
+
+        val root = JSONObject(body)
+        val data = root.optJSONArray("data")
+            ?: throw IllegalStateException("VK API did not return stream data")
+
+        val preferredTypes = listOf("live_hls", "live_playback_hls", "live_ondemand_hls")
+        for (preferredType in preferredTypes) {
+            for (i in 0 until data.length()) {
+                val playerUrls = data.optJSONObject(i)?.optJSONArray("playerUrls") ?: continue
+                for (j in 0 until playerUrls.length()) {
+                    val item = playerUrls.optJSONObject(j) ?: continue
+                    val type = item.optString("type")
+                    val streamUrl = item.optString("url")
+                    if (type == preferredType && streamUrl.startsWith("https://")) {
+                        return streamUrl
+                    }
+                }
+            }
+        }
+        throw IllegalStateException("VK API did not provide an HLS stream")
+    } finally {
+        connection.disconnect()
+    }
+}
+
+private fun extractVideoQualities(tracks: Tracks): List<VideoQuality> {
+    val result = mutableListOf<VideoQuality>()
+    for (group in tracks.groups) {
+        if (group.type != C.TRACK_TYPE_VIDEO || !group.isSupported) continue
+        for (index in 0 until group.length) {
+            if (!group.isTrackSupported(index)) continue
+            val format = group.getTrackFormat(index)
+            val height = format.height
+            val label = when {
+                height > 0 -> "\${height}p"
+                format.bitrate > 0 -> "\${format.bitrate / 1000} кбит/с"
+                else -> "Поток \${index + 1}"
+            }
+            result += VideoQuality(label, group.mediaTrackGroup, index, height)
+        }
+    }
+    return result
+        .distinctBy { it.label }
+        .sortedByDescending { it.height }
 }
