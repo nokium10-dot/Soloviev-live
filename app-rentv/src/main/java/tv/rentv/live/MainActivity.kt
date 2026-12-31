@@ -64,8 +64,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.delay
 
-private const val REN_LIVE_URL = "https://ren.tv/live"
-private const val REN_ORIGIN = "https://ren.tv"
+private const val REN_EMBED_URL = "https://rutube.ru/play/embed/54395b96ad1a7b49966f46a6eee370a4?autostartmute=false&autoplay=true&skinColor=ff5a00&q=auto"
 
 class MainActivity : ComponentActivity() {
     private var pageWebView: WebView? = null
@@ -143,6 +142,9 @@ private fun RenTvScreen(
     var controlsVisible by remember { mutableStateOf(false) }
     var selectedControl by remember { mutableStateOf("pause") }
     var qualityMode by remember { mutableStateOf(false) }
+    val qualityOptions = listOf("Авто" to "auto", "1080p" to "1080", "720p" to "720", "480p" to "480", "360p" to "360")
+    var qualityIndex by remember { mutableStateOf(0) }
+    var activeQuality by remember { mutableStateOf("auto") }
     var interactionToken by remember { mutableStateOf(0) }
     var isPaused by remember { mutableStateOf(false) }
     var isLoading by remember { mutableStateOf(true) }
@@ -179,40 +181,51 @@ private fun RenTvScreen(
     }
 
     fun openOfficialQualityMenu() {
-        val script = """
-            (function() {
-                var pattern = /(quality|settings|настрой|качеств)/i;
-                var items = Array.from(document.querySelectorAll(
-                    'button,[role="button"],[aria-label],[title]'
-                ));
-                var target = items.find(function(item) {
-                    var value = (item.innerText || '') + ' ' +
-                        (item.getAttribute('aria-label') || '') + ' ' +
-                        (item.getAttribute('title') || '');
-                    return pattern.test(value);
-                });
-                if (target) target.click();
-                var message = JSON.stringify({type: 'player:settings', data: {}});
-                document.querySelectorAll('iframe').forEach(function(frame) {
-                    try { frame.contentWindow.postMessage(message, '*'); } catch (e) {}
-                });
-            })();
-        """.trimIndent()
-        webView?.evaluateJavascript(script, null)
+        qualityIndex = qualityOptions.indexOfFirst { it.second == activeQuality }.coerceAtLeast(0)
         qualityMode = true
         controlsVisible = false
+        interactionToken++
+    }
+
+    fun applySelectedQuality() {
+        val selected = qualityOptions[qualityIndex]
+        activeQuality = selected.second
+        val safeQuality = selected.second
+        webView?.evaluateJavascript(
+            "window.setRenQuality && window.setRenQuality('$safeQuality');",
+            null
+        )
+        qualityMode = false
+        revealControls()
     }
 
     fun handleRemoteKey(keyCode: Int): Boolean {
         if (qualityMode) {
-            if (keyCode == KeyEvent.KEYCODE_BACK || keyCode == KeyEvent.KEYCODE_ESCAPE) {
-                qualityMode = false
-                revealControls()
-                return true
+            return when (keyCode) {
+                KeyEvent.KEYCODE_DPAD_UP -> {
+                    qualityIndex = (qualityIndex - 1 + qualityOptions.size) % qualityOptions.size
+                    true
+                }
+                KeyEvent.KEYCODE_DPAD_DOWN -> {
+                    qualityIndex = (qualityIndex + 1) % qualityOptions.size
+                    true
+                }
+                KeyEvent.KEYCODE_DPAD_CENTER,
+                KeyEvent.KEYCODE_ENTER,
+                KeyEvent.KEYCODE_NUMPAD_ENTER,
+                KeyEvent.KEYCODE_BUTTON_A,
+                KeyEvent.KEYCODE_BUTTON_SELECT -> {
+                    applySelectedQuality()
+                    true
+                }
+                KeyEvent.KEYCODE_BACK,
+                KeyEvent.KEYCODE_ESCAPE -> {
+                    qualityMode = false
+                    revealControls()
+                    true
+                }
+                else -> false
             }
-            // Let the official REN TV player receive the D-pad and OK while its own
-            // quality selector is active.
-            return false
         }
 
         return when (keyCode) {
@@ -308,113 +321,33 @@ private fun RenTvScreen(
                             super.onPageFinished(view, url)
                             isLoading = false
                             pageError = false
-                            val autoplayScript = """
+                            val readyAndAutoplayScript = """
                                 (function() {
-                                    document.querySelectorAll('video').forEach(function(video) {
+                                    if (window.__renRutubeAutoplayWatch) return;
+                                    window.__renRutubeAutoplayWatch = true;
+                                    var frame = document.getElementById('renRutubePlayer');
+                                    if (!frame) return;
+                                    function sendPlay() {
                                         try {
-                                            var p = video.play();
-                                            if (p && p.catch) p.catch(function(){});
+                                            frame.contentWindow.postMessage(
+                                                JSON.stringify({type:'player:play', data:{}}), '*'
+                                            );
                                         } catch (e) {}
+                                    }
+                                    window.addEventListener('message', function(event) {
+                                        var message = event.data;
+                                        try {
+                                            if (typeof message === 'string') message = JSON.parse(message);
+                                        } catch (e) {}
+                                        if (message && message.type === 'player:ready') {
+                                            setTimeout(sendPlay, 250);
+                                        }
                                     });
-                                    var message = JSON.stringify({type:'player:play',data:{}});
-                                    document.querySelectorAll('iframe').forEach(function(frame) {
-                                        try { frame.contentWindow.postMessage(message,'*'); } catch(e) {}
-                                    });
+                                    setTimeout(sendPlay, 1200);
+                                    setTimeout(sendPlay, 3200);
                                 })();
                             """.trimIndent()
-                            evaluateJavascript(autoplayScript, null)
-                            // Automatically dismiss the REN TV cookie-consent banner when it appears.
-                            // The site can inject the banner after the initial page load, so observe DOM changes.
-                            val cookieConsentScript = """
-                                (function() {
-                                    if (window.__renCookieFixV2) return;
-                                    window.__renCookieFixV2 = true;
-
-                                    function cleanText(value) {
-                                        var raw = typeof value === 'string'
-                                            ? value
-                                            : (value && (value.innerText || value.textContent || value.value)) || '';
-                                        return String(raw).replace(/\s+/g, ' ').trim().toLowerCase();
-                                    }
-
-                                    function acceptNotice() {
-                                        var nodes = Array.from(document.querySelectorAll(
-                                            'button, input[type="button"], input[type="submit"], [role="button"], a'
-                                        ));
-                                        for (var i = 0; i < nodes.length; i++) {
-                                            var node = nodes[i];
-                                            var label = cleanText(node) + ' ' +
-                                                cleanText(node.getAttribute('aria-label')) + ' ' +
-                                                cleanText(node.getAttribute('title'));
-                                            if (label.indexOf('понятно') !== -1 ||
-                                                label.indexOf('принять') !== -1 ||
-                                                label.indexOf('согласен') !== -1 ||
-                                                label.indexOf('accept') !== -1 ||
-                                                label.indexOf('agree') !== -1) {
-                                                try {
-                                                    node.click();
-                                                    node.dispatchEvent(new MouseEvent('click', {
-                                                        bubbles: true, cancelable: true, view: window
-                                                    }));
-                                                } catch (e) {}
-                                                return true;
-                                            }
-                                        }
-
-                                        // Some TV WebView layouts put the notice inside a wrapper rather than on the fixed node.
-                                        // Walk up from text-bearing nodes and hide only the actual consent overlay.
-                                        var candidates = Array.from(document.querySelectorAll('body *')).filter(function(el) {
-                                            if (!el || !el.getBoundingClientRect) return false;
-                                            var text = cleanText(el);
-                                            return text.indexOf('cookie') !== -1 ||
-                                                text.indexOf('файлы cookie') !== -1 ||
-                                                text.indexOf('cookie-файлы') !== -1;
-                                        });
-                                        candidates.sort(function(a, b) {
-                                            return cleanText(a).length - cleanText(b).length;
-                                        });
-                                        for (var c = 0; c < candidates.length; c++) {
-                                            var layer = candidates[c];
-                                            for (var depth = 0; layer && layer !== document.body && depth < 8; depth++) {
-                                                var rect = layer.getBoundingClientRect();
-                                                var style = getComputedStyle(layer);
-                                                var z = parseInt(style.zIndex || '0', 10) || 0;
-                                                var overlayLike = style.position === 'fixed' ||
-                                                    style.position === 'absolute' ||
-                                                    style.position === 'sticky' || z > 20;
-                                                if (overlayLike && rect.width > innerWidth * 0.45 && rect.height > 55) {
-                                                    layer.style.setProperty('display', 'none', 'important');
-                                                    layer.style.setProperty('visibility', 'hidden', 'important');
-                                                    layer.style.setProperty('pointer-events', 'none', 'important');
-                                                    return true;
-                                                }
-                                                layer = layer.parentElement;
-                                            }
-                                        }
-                                        return false;
-                                    }
-
-                                    function run() { try { acceptNotice(); } catch (e) {} }
-                                    run();
-                                    var observer = new MutationObserver(run);
-                                    function observe() {
-                                        if (document.documentElement) {
-                                            observer.observe(document.documentElement, {
-                                                childList: true, subtree: true, attributes: true
-                                            });
-                                        }
-                                    }
-                                    observe();
-                                    window.addEventListener('load', run);
-                                    var attempts = 0;
-                                    var timer = setInterval(function() {
-                                        run();
-                                        attempts++;
-                                        if (attempts >= 90) clearInterval(timer);
-                                    }, 1000);
-                                })();
-                            """.trimIndent()
-                            evaluateJavascript(cookieConsentScript, null)
+                            evaluateJavascript(readyAndAutoplayScript, null)
                         }
 
                         override fun onReceivedError(
@@ -441,7 +374,61 @@ private fun RenTvScreen(
                     CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
                     webView = this
                     onWebViewCreated(this)
-                    loadUrl(REN_LIVE_URL)
+                    val embedPage = """
+                        <!doctype html>
+                        <html>
+                        <head>
+                            <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+                            <style>
+                                html, body {
+                                    margin: 0; padding: 0; width: 100%; height: 100%;
+                                    overflow: hidden; background: #000;
+                                }
+                                #renRutubePlayer {
+                                    position: fixed; inset: 0; width: 100%; height: 100%;
+                                    border: 0; background: #000;
+                                }
+                            </style>
+                        </head>
+                        <body>
+                            <iframe
+                                id="renRutubePlayer"
+                                src="$REN_EMBED_URL"
+                                title="Прямой эфир РЕН ТВ"
+                                frameborder="0"
+                                allow="autoplay; clipboard-write; fullscreen; picture-in-picture"
+                                allowfullscreen
+                                webkitallowfullscreen
+                                mozallowfullscreen>
+                            </iframe>
+                            <script>
+                                (function() {
+                                    var frame = document.getElementById('renRutubePlayer');
+                                    window.setRenQuality = function(quality) {
+                                        var base = 'https://rutube.ru/play/embed/54395b96ad1a7b49966f46a6eee370a4';
+                                        var params = 'autostartmute=false&autoplay=true&skinColor=ff5a00&q=' +
+                                            encodeURIComponent(quality);
+                                        frame.src = base + '?' + params;
+                                    };
+                                    window.addEventListener('message', function(event) {
+                                        var message = event.data;
+                                        try {
+                                            if (typeof message === 'string') message = JSON.parse(message);
+                                        } catch (e) {}
+                                        if (message && message.type === 'player:ready') {
+                                            try {
+                                                frame.contentWindow.postMessage(
+                                                    JSON.stringify({type:'player:play', data:{}}), '*'
+                                                );
+                                            } catch (e) {}
+                                        }
+                                    });
+                                })();
+                            </script>
+                        </body>
+                        </html>
+                    """.trimIndent()
+                    loadDataWithBaseURL("https://rutube.ru/", embedPage, "text/html", "UTF-8", null)
                 }
             },
             update = { view ->
@@ -568,16 +555,34 @@ private fun RenTvScreen(
             Surface(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(bottom = 24.dp),
-                color = Color(0xCC171717),
-                shape = RoundedCornerShape(12.dp)
+                    .padding(bottom = 22.dp),
+                color = Color(0xE8171717),
+                shape = RoundedCornerShape(14.dp)
             ) {
-                Text(
-                    text = "Меню качества официального плеера · BACK — вернуться",
-                    color = Color.White,
-                    fontSize = 13.sp,
-                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 11.dp)
-                )
+                Column(
+                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 13.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text("Качество RUTUBE", color = Color.White, fontWeight = FontWeight.Bold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        qualityOptions.forEachIndexed { index, option ->
+                            Surface(
+                                color = if (index == qualityIndex) Color(0xFFFF5A00) else Color(0xFF353535),
+                                shape = RoundedCornerShape(8.dp)
+                            ) {
+                                Text(
+                                    text = option.first,
+                                    color = Color.White,
+                                    fontSize = 14.sp,
+                                    fontWeight = if (index == qualityIndex) FontWeight.Bold else FontWeight.Medium,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
+                                )
+                            }
+                        }
+                    }
+                    Text("↑ / ↓ — выбрать   OK — применить   BACK — назад", color = Color.LightGray, fontSize = 12.sp)
+                }
             }
         }
 
