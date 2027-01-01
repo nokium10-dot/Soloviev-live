@@ -115,7 +115,8 @@ jobs:
 
             - Separate Android application ID: tv.soloviev.live.box4.compat. Installs alongside the standard Soloviev Live TV Box.
             - Native Media3 / ExoPlayer remains the primary playback path and does not depend on the TV box browser.
-            - Uses an updated Chrome 160 compatibility User-Agent for RUTUBE API requests and the embedded WebView fallback.
-            - Enables WebView DOM storage and database support for RUTUBE's fallback player.
+            - Restores the known-good RUTUBE request User-Agent and options URL from the reported-working 1.4.0 build.
+            - Waits up to 45 seconds for Android TV network connectivity after autostart, then retries the RUTUBE stream API up to five times.
+            - Retries native Media3 playback twice on player startup errors.
+            - Does not open RUTUBE's website or WebView fallback; displays a native retry screen instead.
             - Retains pause/play, HLS quality selection, fullscreen landscape playback and TV remote controls.
-            - If the device's actual WebView engine lacks required web features, a User-Agent change alone cannot upgrade that engine; the app prefers native HLS playback to avoid that dependency.

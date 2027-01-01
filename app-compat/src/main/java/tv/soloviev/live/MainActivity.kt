@@ -603,12 +603,12 @@ private suspend fun fetchLiveHlsUrlAfterBoot(context: Context): String {
     val connectivity = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
     if (connectivity != null) {
         var networkReady = false
-        repeat(45) {
+        for (attempt in 0 until 45) {
             val network = connectivity.activeNetwork
             val capabilities = network?.let { connectivity.getNetworkCapabilities(it) }
             if (capabilities?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true) {
                 networkReady = true
-                return@repeat
+                break
             }
             delay(1_000)
         }
