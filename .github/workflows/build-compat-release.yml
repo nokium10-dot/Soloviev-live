@@ -1,0 +1,121 @@
+name: Build Soloviev Live TV Box Compatibility 1.8.0
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "app-compat/**"
+      - "settings.gradle.kts"
+      - ".github/workflows/build-compat-release.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: soloviev-live-compat-build
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+
+      - name: Install Android API 37.2
+        run: sdkmanager "platforms;android-37.2" "build-tools;36.0.0"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.6.0"
+
+      - name: Restore compatibility signing key
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: soloviev-live-compat-signing-key-v1
+
+      - name: Prepare stable signing key
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/.android"
+          if [ ! -s "$HOME/.android/debug.keystore" ]; then
+            keytool -genkeypair -v -keystore "$HOME/.android/debug.keystore" \
+              -storepass android -alias androiddebugkey -keypass android \
+              -dname "CN=Soloviev Live Compatibility,O=Soloviev Live,C=US" \
+              -keyalg RSA -keysize 2048 -validity 10000
+          fi
+          keytool -list -keystore "$HOME/.android/debug.keystore" \
+            -storepass android -alias androiddebugkey >/dev/null
+
+      - name: Build debug and signed release APKs
+        run: gradle --no-daemon :app-compat:assembleDebug :app-compat:assembleRelease --stacktrace
+
+      - name: Verify and prepare APKs
+        shell: bash
+        run: |
+          set -euo pipefail
+          DEBUG_APK="app-compat/build/outputs/apk/debug/app-compat-debug.apk"
+          RELEASE_APK="app-compat/build/outputs/apk/release/app-compat-release.apk"
+          test -s "$DEBUG_APK"
+          test -s "$RELEASE_APK"
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
+          test -x "$APKSIGNER"
+          "$APKSIGNER" verify --verbose "$RELEASE_APK"
+          mkdir -p output
+          cp "$RELEASE_APK" "output/SolovievLiveTV-Compat-v1.8.0.apk"
+          cp "$DEBUG_APK" "output/SolovievLiveTV-Compat-v1.8.0-debug.apk"
+          sha256sum "output/SolovievLiveTV-Compat-v1.8.0.apk" | tee output/SHA256SUMS.txt
+
+      - name: Upload signed Release APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: SolovievLiveTV-Compat-release-v1.8.0
+          path: |
+            output/SolovievLiveTV-Compat-v1.8.0.apk
+            output/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload Debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: SolovievLiveTV-Compat-debug-v1.8.0
+          path: output/SolovievLiveTV-Compat-v1.8.0-debug.apk
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Publish GitHub Release
+        if: github.event_name == 'push' && startsWith(github.event.head_commit.message, '[compat-release]')
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: compat-v1.8.0
+          name: Soloviev Live TV Box Compatibility 1.8.0
+          draft: false
+          prerelease: false
+          files: |
+            output/SolovievLiveTV-Compat-v1.8.0.apk
+            output/SHA256SUMS.txt
+          body: |
+            ## Soloviev Live TV Box Compatibility 1.8.0
+
+            - Separate Android application ID: tv.soloviev.live.box4.compat. Installs alongside the standard Soloviev Live TV Box.
+            - Native Media3 / ExoPlayer remains the primary playback path and does not depend on the TV box browser.
+            - Uses an updated Chrome 160 compatibility User-Agent for RUTUBE API requests and the embedded WebView fallback.
+            - Enables WebView DOM storage and database support for RUTUBE's fallback player.
+            - Retains pause/play, HLS quality selection, fullscreen landscape playback and TV remote controls.
+            - If the device's actual WebView engine lacks required web features, a User-Agent change alone cannot upgrade that engine; the app prefers native HLS playback to avoid that dependency.
