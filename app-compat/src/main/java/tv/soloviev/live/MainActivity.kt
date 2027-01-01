@@ -7,12 +7,6 @@ import android.os.Bundle
 import android.view.View
 import android.view.KeyEvent
 import android.view.WindowManager
-import android.webkit.CookieManager
-import android.webkit.WebChromeClient
-import android.webkit.WebResourceRequest
-import android.webkit.WebSettings
-import android.webkit.WebView
-import android.webkit.WebViewClient
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.animation.AnimatedVisibility
@@ -84,7 +78,7 @@ import java.net.URL
 private const val RUTUBE_LIVE_URL = "https://rutube.ru/live/video/c9b87c0b00cfff9b37f95b9c8e4eed42/"
 private const val RUTUBE_OPTIONS_URL = "https://rutube.ru/api/play/options/c9b87c0b00cfff9b37f95b9c8e4eed42/?format=json&no_404=true&mq=all&pver=v2&client=wdp&av1=1&ac_client=web&referer=https%3A%2F%2Frutube.ru%2Flive%2Fvideo%2Fc9b87c0b00cfff9b37f95b9c8e4eed42%2F"
 private const val RUTUBE_ORIGIN = "https://rutube.ru"
-private const val PLAYER_USER_AGENT = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/160.0.0.0 Mobile Safari/537.36"
+private const val PLAYER_USER_AGENT = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.8154.112 Mobile Safari/537.36"
 
 private data class VideoQuality(
     val label: String,
@@ -95,7 +89,6 @@ private data class VideoQuality(
 
 class MainActivity : ComponentActivity() {
     private var activePlayer: ExoPlayer? = null
-    private var fallbackWebView: WebView? = null
     private var resumeAfterPause = false
     private var remoteKeyHandler: ((Int) -> Boolean)? = null
 
@@ -116,7 +109,6 @@ class MainActivity : ComponentActivity() {
             MaterialTheme {
                 LiveScreen(
                     onPlayerCreated = { activePlayer = it },
-                    onWebViewCreated = { fallbackWebView = it },
                     onRemoteKeyHandler = { remoteKeyHandler = it }
                 )
             }
@@ -143,13 +135,11 @@ class MainActivity : ComponentActivity() {
     override fun onPause() {
         resumeAfterPause = activePlayer?.playWhenReady == true
         activePlayer?.pause()
-        fallbackWebView?.onPause()
         super.onPause()
     }
 
     override fun onResume() {
         super.onResume()
-        fallbackWebView?.onResume()
         if (resumeAfterPause) {
             activePlayer?.play()
             resumeAfterPause = false
@@ -160,7 +150,6 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun LiveScreen(
     onPlayerCreated: (ExoPlayer?) -> Unit,
-    onWebViewCreated: (WebView?) -> Unit,
     onRemoteKeyHandler: (((Int) -> Boolean)?) -> Unit
 ) {
     val context = LocalContext.current
@@ -182,47 +171,23 @@ private fun LiveScreen(
             .also(onPlayerCreated)
     }
 
-    var useEmbedFallback by remember { mutableStateOf(false) }
     var isLoading by remember { mutableStateOf(true) }
     var controlsVisible by remember { mutableStateOf(false) }
     var qualityMenuExpanded by remember { mutableStateOf(false) }
     var interactionToken by remember { mutableStateOf(0) }
     var selectedQuality by remember { mutableStateOf("Авто") }
     var qualities by remember { mutableStateOf(emptyList<VideoQuality>()) }
-    var embeddedWebView by remember { mutableStateOf<WebView?>(null) }
-    var fallbackPaused by remember { mutableStateOf(false) }
     var selectedControl by remember { mutableStateOf("pause") }
+    var playbackError by remember { mutableStateOf<String?>(null) }
+    var retryToken by remember { mutableStateOf(0) }
 
     fun revealControls() {
         controlsVisible = true
         interactionToken++
     }
 
-    fun sendFallbackCommand(command: String) {
-        val script = """
-            (function() {
-                var message = JSON.stringify({type: '$command', data: {}});
-                document.querySelectorAll('iframe').forEach(function(frame) {
-                    try { frame.contentWindow.postMessage(message, '*'); } catch (e) {}
-                });
-                document.querySelectorAll('video').forEach(function(video) {
-                    try {
-                        if ('$command' === 'player:pause') video.pause();
-                        else video.play();
-                    } catch (e) {}
-                });
-            })();
-        """.trimIndent()
-        embeddedWebView?.evaluateJavascript(script, null)
-    }
-
     fun setPlayback(playing: Boolean) {
-        if (useEmbedFallback) {
-            fallbackPaused = !playing
-            sendFallbackCommand(if (playing) "player:play" else "player:pause")
-        } else {
-            if (playing) player.play() else player.pause()
-        }
+        if (playing) player.play() else player.pause()
         revealControls()
     }
 
@@ -234,7 +199,7 @@ private fun LiveScreen(
             KeyEvent.KEYCODE_SPACE -> {
                 if (qualityMenuExpanded) false
                 else {
-                    val playing = if (useEmbedFallback) !fallbackPaused else player.isPlaying
+                    val playing = player.isPlaying
                     setPlayback(!playing)
                     true
                 }
@@ -249,7 +214,7 @@ private fun LiveScreen(
                     revealControls()
                     true
                 } else {
-                    val playing = if (useEmbedFallback) !fallbackPaused else player.isPlaying
+                    val playing = player.isPlaying
                     setPlayback(!playing)
                     true
                 }
@@ -267,13 +232,13 @@ private fun LiveScreen(
 
             KeyEvent.KEYCODE_MEDIA_REWIND -> {
                 revealControls()
-                if (!useEmbedFallback && player.isCurrentMediaItemSeekable) player.seekBack()
+                if (player.isCurrentMediaItemSeekable) player.seekBack()
                 true
             }
 
             KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> {
                 revealControls()
-                if (!useEmbedFallback && player.isCurrentMediaItemSeekable) player.seekForward()
+                if (player.isCurrentMediaItemSeekable) player.seekForward()
                 true
             }
 
@@ -337,7 +302,8 @@ private fun LiveScreen(
 
             override fun onPlayerError(error: PlaybackException) {
                 isLoading = false
-                useEmbedFallback = true
+                playbackError = error.message?.take(280)
+                    ?: "Ошибка воспроизведения (код ${error.errorCode})"
             }
         }
         player.addListener(listener)
@@ -348,14 +314,17 @@ private fun LiveScreen(
         }
     }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(retryToken) {
+        isLoading = true
+        playbackError = null
         try {
             val streamUrl = withContext(Dispatchers.IO) { fetchLiveHlsUrl() }
             player.setMediaItem(MediaItem.fromUri(streamUrl))
             player.prepare()
             player.play()
-        } catch (_: Exception) {
-            useEmbedFallback = true
+        } catch (error: Exception) {
+            playbackError = error.message?.take(280)
+                ?: "Не удалось получить адрес прямого эфира RUTUBE"
         } finally {
             isLoading = false
         }
@@ -374,60 +343,58 @@ private fun LiveScreen(
             .fillMaxSize()
             .background(Color.Black)
     ) {
-        if (useEmbedFallback) {
-            AndroidView(
-                modifier = Modifier.fillMaxSize(),
-                factory = { viewContext ->
-                    WebView(viewContext).apply {
-                        setBackgroundColor(android.graphics.Color.BLACK)
-                        setLayerType(View.LAYER_TYPE_HARDWARE, null)
-                        settings.javaScriptEnabled = true
-                        settings.domStorageEnabled = true
-                        // Use a current Chromium UA so RUTUBE does not reject the embedded page
-                        // solely because the TV box reports an old WebView version.
-                        settings.userAgentString = PLAYER_USER_AGENT
-                        settings.databaseEnabled = true
-                        settings.javaScriptCanOpenWindowsAutomatically = false
-                        settings.loadsImagesAutomatically = true
-                        settings.mediaPlaybackRequiresUserGesture = false
-                        settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
-                        settings.setSupportMultipleWindows(false)
-                        settings.cacheMode = WebSettings.LOAD_DEFAULT
-                        overScrollMode = View.OVER_SCROLL_NEVER
-                        webChromeClient = WebChromeClient()
-                        webViewClient = object : WebViewClient() {
-                            override fun shouldOverrideUrlLoading(
-                                view: WebView,
-                                request: WebResourceRequest
-                            ): Boolean {
-                                val scheme = request.url.scheme
-                                return scheme != "http" && scheme != "https"
-                            }
-                        }
-                        CookieManager.getInstance().setAcceptCookie(true)
-                        CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
-                        embeddedWebView = this
-                        onWebViewCreated(this)
-                        loadUrl(RUTUBE_LIVE_URL)
-                    }
-                },
-                update = {}
-            )
-        } else {
-            AndroidView(
-                modifier = Modifier.fillMaxSize(),
-                factory = { viewContext ->
-                    PlayerView(viewContext).apply {
-                        useController = false
-                        resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
-                        setShutterBackgroundColor(android.graphics.Color.BLACK)
-                        this.player = player
-                    }
-                },
-                update = { it.player = player }
-            )
+        AndroidView(
+            modifier = Modifier.fillMaxSize(),
+            factory = { viewContext ->
+                PlayerView(viewContext).apply {
+                    useController = false
+                    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                    setShutterBackgroundColor(android.graphics.Color.BLACK)
+                    this.player = player
+                }
+            },
+            update = { it.player = player }
+        )
 
-
+        if (playbackError != null) {
+            Surface(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .padding(28.dp),
+                color = Color(0xE61A1D24),
+                shape = RoundedCornerShape(20.dp)
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 28.dp, vertical = 22.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(
+                        text = "Не удалось подключить эфир",
+                        color = Color.White,
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = playbackError ?: "Проверьте подключение к интернету.",
+                        color = Color(0xFFD8DCE5),
+                        fontSize = 13.sp
+                    )
+                    Surface(
+                        onClick = { retryToken++ },
+                        color = Color(0xFF168DE0),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Text(
+                            text = "Повторить",
+                            modifier = Modifier.padding(horizontal = 24.dp, vertical = 11.dp),
+                            color = Color.White,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            }
         }
         Box(
             modifier = Modifier
@@ -438,7 +405,7 @@ private fun LiveScreen(
         )
 
             AnimatedVisibility(
-                visible = controlsVisible,
+                visible = controlsVisible && playbackError == null,
                 modifier = Modifier.fillMaxSize(),
                 enter = fadeIn(),
                 exit = fadeOut()
@@ -575,13 +542,13 @@ private fun LiveScreen(
                         color = Color(0x66434D5D),
                         onClick = {
                             selectedControl = "pause"
-                            setPlayback(if (useEmbedFallback) fallbackPaused else !player.isPlaying)
+                            setPlayback(!player.isPlaying)
                         }
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
-                                imageVector = if (if (useEmbedFallback) !fallbackPaused else player.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                                contentDescription = if (if (useEmbedFallback) !fallbackPaused else player.isPlaying) "Пауза" else "Воспроизвести",
+                                imageVector = if (player.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                contentDescription = if (player.isPlaying) "Пауза" else "Воспроизвести",
                                 tint = Color.White,
                                 modifier = Modifier.size(50.dp)
                             )
@@ -615,51 +582,92 @@ private fun LiveScreen(
 }
 
 private fun fetchLiveHlsUrl(): String {
-    val connection = URL(RUTUBE_OPTIONS_URL).openConnection() as HttpURLConnection
-    connection.requestMethod = "GET"
-    connection.instanceFollowRedirects = true
-    connection.connectTimeout = 20_000
-    connection.readTimeout = 25_000
-    connection.setRequestProperty("Accept", "application/json, text/plain, */*")
-    connection.setRequestProperty("Referer", RUTUBE_LIVE_URL)
-    connection.setRequestProperty("Origin", RUTUBE_ORIGIN)
-    connection.setRequestProperty("User-Agent", PLAYER_USER_AGENT)
-    connection.setRequestProperty("Accept-Language", "ru-RU,ru;q=0.9,en-US;q=0.8")
+    val endpoints = listOf(
+        "https://rutube.ru/api/play/options/c9b87c0b00cfff9b37f95b9c8e4eed42/?format=json&no_404=true",
+        "https://rutube.ru/api/play/options/c9b87c0b00cfff9b37f95b9c8e4eed42/?format=json"
+    )
+    var lastError: Exception = IllegalStateException("RUTUBE не вернул адрес HLS-потока")
 
-    try {
-        val code = connection.responseCode
-        val bodyStream = if (code in 200..299) connection.inputStream else connection.errorStream
-        val body = bodyStream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
-        if (code !in 200..299) {
-            throw IllegalStateException("RUTUBE options API returned HTTP $code")
+    for (endpoint in endpoints) {
+        val connection = URL(endpoint).openConnection() as HttpURLConnection
+        connection.requestMethod = "GET"
+        connection.instanceFollowRedirects = true
+        connection.connectTimeout = 15_000
+        connection.readTimeout = 20_000
+        connection.setRequestProperty("Accept", "application/json, text/plain, */*")
+        connection.setRequestProperty("Referer", RUTUBE_LIVE_URL)
+        connection.setRequestProperty("Origin", RUTUBE_ORIGIN)
+        connection.setRequestProperty("User-Agent", PLAYER_USER_AGENT)
+        connection.setRequestProperty("Accept-Language", "ru-RU,ru;q=0.9,en-US;q=0.8")
+        connection.setRequestProperty("Cache-Control", "no-cache")
+
+        try {
+            val code = connection.responseCode
+            val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+            val body = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+            if (code !in 200..299) {
+                lastError = IllegalStateException("RUTUBE options API: HTTP $code")
+                continue
+            }
+            val root = JSONObject(body)
+            val hlsUrl = extractRutubeHlsUrl(root)
+            if (hlsUrl != null) return hlsUrl
+            val reason = root.optJSONObject("detail")?.optString("type").orEmpty()
+            lastError = IllegalStateException(
+                if (reason.isNotBlank()) "RUTUBE не выдал поток: $reason"
+                else "RUTUBE не вернул HLS в live_streams или video_balancer"
+            )
+        } catch (error: Exception) {
+            lastError = error
+        } finally {
+            connection.disconnect()
         }
+    }
+    throw lastError
+}
 
-        val root = JSONObject(body)
-
-        // RUTUBE live manifests are returned under live_streams.hls[].url.
-        val hls = root.optJSONObject("live_streams")?.optJSONArray("hls")
-        if (hls != null) {
-            for (i in 0 until hls.length()) {
-                val url = hls.optJSONObject(i)?.optString("url").orEmpty()
-                if (url.startsWith("https://")) return url
-                if (url.startsWith("//")) return "https:$url"
+private fun extractRutubeHlsUrl(root: JSONObject): String? {
+    val candidates = mutableListOf<String>()
+    val hls = root.optJSONObject("live_streams")?.optJSONArray("hls")
+    if (hls != null) {
+        for (index in 0 until hls.length()) {
+            val item = hls.opt(index)
+            val candidate = when (item) {
+                is JSONObject -> item.optString("url")
+                is String -> item
+                else -> ""
+            }
+            normalizeRutubeUrl(candidate)?.let(candidates::add)
+        }
+    }
+    val balancer = root.optJSONObject("video_balancer")
+    if (balancer != null) {
+        val keys = balancer.keys()
+        while (keys.hasNext()) {
+            val value = balancer.opt(keys.next())
+            when (value) {
+                is String -> normalizeRutubeUrl(value)?.let(candidates::add)
+                is JSONObject -> {
+                    val nestedKeys = value.keys()
+                    while (nestedKeys.hasNext()) {
+                        val nested = value.optString(nestedKeys.next())
+                        normalizeRutubeUrl(nested)?.let(candidates::add)
+                    }
+                }
             }
         }
-
-        // Keep support for the balancer format used by some RUTUBE player responses.
-        val balancer = root.optJSONObject("video_balancer")
-        val balancerUrl = balancer?.optString("m3u8").orEmpty()
-        if (balancerUrl.startsWith("https://")) return balancerUrl
-
-        val detail = root.optJSONObject("detail")
-        val reason = detail?.optString("type").orEmpty()
-        throw IllegalStateException(
-            if (reason.isNotBlank()) "RUTUBE did not return a live HLS stream: $reason"
-            else "RUTUBE did not return live_streams.hls"
-        )
-    } finally {
-        connection.disconnect()
     }
+    return candidates.firstOrNull()
+}
+
+private fun normalizeRutubeUrl(raw: String): String? {
+    val value = raw.trim()
+    val normalized = when {
+        value.startsWith("https://") -> value
+        value.startsWith("//") -> "https:$value"
+        else -> return null
+    }
+    return normalized.takeIf { it.contains(".m3u8", ignoreCase = true) }
 }
 
 private fun extractVideoQualities(tracks: Tracks): List<VideoQuality> {
