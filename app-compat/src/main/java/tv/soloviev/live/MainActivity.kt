@@ -2,7 +2,10 @@
 
 package tv.soloviev.live
 
+import android.content.Context
 import android.content.pm.ActivityInfo
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.Bundle
 import android.view.View
 import android.view.KeyEvent
@@ -180,6 +183,7 @@ private fun LiveScreen(
     var selectedControl by remember { mutableStateOf("pause") }
     var playbackError by remember { mutableStateOf<String?>(null) }
     var retryToken by remember { mutableStateOf(0) }
+    var automaticRetryCount by remember { mutableStateOf(0) }
 
     fun revealControls() {
         controlsVisible = true
@@ -302,8 +306,20 @@ private fun LiveScreen(
 
             override fun onPlayerError(error: PlaybackException) {
                 isLoading = false
-                playbackError = error.message?.take(280)
-                    ?: "Ошибка воспроизведения (код ${error.errorCode})"
+                if (automaticRetryCount < 2) {
+                    automaticRetryCount++
+                    playbackError = null
+                    retryToken++
+                } else {
+                    playbackError = error.message?.take(280)
+                        ?: "Ошибка воспроизведения (код ${error.errorCode})"
+                }
+            }
+
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_READY) {
+                    automaticRetryCount = 0
+                }
             }
         }
         player.addListener(listener)
@@ -318,7 +334,9 @@ private fun LiveScreen(
         isLoading = true
         playbackError = null
         try {
-            val streamUrl = withContext(Dispatchers.IO) { fetchLiveHlsUrl() }
+            // TV launchers may start this app before Wi-Fi has finished connecting.
+            // Wait for Android's default network, then retry the RUTUBE options API.
+            val streamUrl = fetchLiveHlsUrlAfterBoot(context)
             player.setMediaItem(MediaItem.fromUri(streamUrl))
             player.prepare()
             player.play()
@@ -581,12 +599,44 @@ private fun LiveScreen(
     }
 }
 
+private suspend fun fetchLiveHlsUrlAfterBoot(context: Context): String {
+    val connectivity = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+    if (connectivity != null) {
+        var networkReady = false
+        repeat(45) {
+            val network = connectivity.activeNetwork
+            val capabilities = network?.let { connectivity.getNetworkCapabilities(it) }
+            if (capabilities?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true) {
+                networkReady = true
+                return@repeat
+            }
+            delay(1_000)
+        }
+        if (!networkReady) {
+            throw java.io.IOException("Приставка ещё подключается к интернету. Нажмите «Повторить».")
+        }
+        // Give DNS and the default route a moment to settle after Android reports the network.
+        delay(1_500)
+    }
+
+    var lastError: Exception = java.io.IOException("RUTUBE не ответил")
+    repeat(5) { attempt ->
+        try {
+            return withContext(Dispatchers.IO) { fetchLiveHlsUrl() }
+        } catch (error: Exception) {
+            lastError = error
+            if (attempt < 4) delay(1_500L * (attempt + 1))
+        }
+    }
+    throw lastError
+}
+
 private fun fetchLiveHlsUrl(): String {
     val connection = URL(RUTUBE_OPTIONS_URL).openConnection() as HttpURLConnection
     connection.requestMethod = "GET"
     connection.instanceFollowRedirects = true
-    connection.connectTimeout = 20_000
-    connection.readTimeout = 25_000
+    connection.connectTimeout = 10_000
+    connection.readTimeout = 12_000
     connection.setRequestProperty("Accept", "application/json, text/plain, */*")
     connection.setRequestProperty("Referer", RUTUBE_LIVE_URL)
     connection.setRequestProperty("Origin", RUTUBE_ORIGIN)
