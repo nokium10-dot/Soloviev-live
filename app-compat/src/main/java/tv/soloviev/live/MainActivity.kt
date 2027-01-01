@@ -78,7 +78,7 @@ import java.net.URL
 private const val RUTUBE_LIVE_URL = "https://rutube.ru/live/video/c9b87c0b00cfff9b37f95b9c8e4eed42/"
 private const val RUTUBE_OPTIONS_URL = "https://rutube.ru/api/play/options/c9b87c0b00cfff9b37f95b9c8e4eed42/?format=json&no_404=true&mq=all&pver=v2&client=wdp&av1=1&ac_client=web&referer=https%3A%2F%2Frutube.ru%2Flive%2Fvideo%2Fc9b87c0b00cfff9b37f95b9c8e4eed42%2F"
 private const val RUTUBE_ORIGIN = "https://rutube.ru"
-private const val PLAYER_USER_AGENT = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.8154.112 Mobile Safari/537.36"
+private const val PLAYER_USER_AGENT = "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
 
 private data class VideoQuality(
     val label: String,
@@ -582,92 +582,51 @@ private fun LiveScreen(
 }
 
 private fun fetchLiveHlsUrl(): String {
-    val endpoints = listOf(
-        "https://rutube.ru/api/play/options/c9b87c0b00cfff9b37f95b9c8e4eed42/?format=json&no_404=true",
-        "https://rutube.ru/api/play/options/c9b87c0b00cfff9b37f95b9c8e4eed42/?format=json"
-    )
-    var lastError: Exception = IllegalStateException("RUTUBE не вернул адрес HLS-потока")
+    val connection = URL(RUTUBE_OPTIONS_URL).openConnection() as HttpURLConnection
+    connection.requestMethod = "GET"
+    connection.instanceFollowRedirects = true
+    connection.connectTimeout = 20_000
+    connection.readTimeout = 25_000
+    connection.setRequestProperty("Accept", "application/json, text/plain, */*")
+    connection.setRequestProperty("Referer", RUTUBE_LIVE_URL)
+    connection.setRequestProperty("Origin", RUTUBE_ORIGIN)
+    connection.setRequestProperty("User-Agent", PLAYER_USER_AGENT)
+    connection.setRequestProperty("Accept-Language", "ru-RU,ru;q=0.9,en-US;q=0.8")
 
-    for (endpoint in endpoints) {
-        val connection = URL(endpoint).openConnection() as HttpURLConnection
-        connection.requestMethod = "GET"
-        connection.instanceFollowRedirects = true
-        connection.connectTimeout = 15_000
-        connection.readTimeout = 20_000
-        connection.setRequestProperty("Accept", "application/json, text/plain, */*")
-        connection.setRequestProperty("Referer", RUTUBE_LIVE_URL)
-        connection.setRequestProperty("Origin", RUTUBE_ORIGIN)
-        connection.setRequestProperty("User-Agent", PLAYER_USER_AGENT)
-        connection.setRequestProperty("Accept-Language", "ru-RU,ru;q=0.9,en-US;q=0.8")
-        connection.setRequestProperty("Cache-Control", "no-cache")
-
-        try {
-            val code = connection.responseCode
-            val stream = if (code in 200..299) connection.inputStream else connection.errorStream
-            val body = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
-            if (code !in 200..299) {
-                lastError = IllegalStateException("RUTUBE options API: HTTP $code")
-                continue
-            }
-            val root = JSONObject(body)
-            val hlsUrl = extractRutubeHlsUrl(root)
-            if (hlsUrl != null) return hlsUrl
-            val reason = root.optJSONObject("detail")?.optString("type").orEmpty()
-            lastError = IllegalStateException(
-                if (reason.isNotBlank()) "RUTUBE не выдал поток: $reason"
-                else "RUTUBE не вернул HLS в live_streams или video_balancer"
-            )
-        } catch (error: Exception) {
-            lastError = error
-        } finally {
-            connection.disconnect()
+    try {
+        val code = connection.responseCode
+        val bodyStream = if (code in 200..299) connection.inputStream else connection.errorStream
+        val body = bodyStream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+        if (code !in 200..299) {
+            throw IllegalStateException("RUTUBE options API returned HTTP $code")
         }
-    }
-    throw lastError
-}
 
-private fun extractRutubeHlsUrl(root: JSONObject): String? {
-    val candidates = mutableListOf<String>()
-    val hls = root.optJSONObject("live_streams")?.optJSONArray("hls")
-    if (hls != null) {
-        for (index in 0 until hls.length()) {
-            val item = hls.opt(index)
-            val candidate = when (item) {
-                is JSONObject -> item.optString("url")
-                is String -> item
-                else -> ""
-            }
-            normalizeRutubeUrl(candidate)?.let(candidates::add)
-        }
-    }
-    val balancer = root.optJSONObject("video_balancer")
-    if (balancer != null) {
-        val keys = balancer.keys()
-        while (keys.hasNext()) {
-            val value = balancer.opt(keys.next())
-            when (value) {
-                is String -> normalizeRutubeUrl(value)?.let(candidates::add)
-                is JSONObject -> {
-                    val nestedKeys = value.keys()
-                    while (nestedKeys.hasNext()) {
-                        val nested = value.optString(nestedKeys.next())
-                        normalizeRutubeUrl(nested)?.let(candidates::add)
-                    }
-                }
+        val root = JSONObject(body)
+
+        // RUTUBE live manifests are returned under live_streams.hls[].url.
+        val hls = root.optJSONObject("live_streams")?.optJSONArray("hls")
+        if (hls != null) {
+            for (i in 0 until hls.length()) {
+                val url = hls.optJSONObject(i)?.optString("url").orEmpty()
+                if (url.startsWith("https://")) return url
+                if (url.startsWith("//")) return "https:$url"
             }
         }
-    }
-    return candidates.firstOrNull()
-}
 
-private fun normalizeRutubeUrl(raw: String): String? {
-    val value = raw.trim()
-    val normalized = when {
-        value.startsWith("https://") -> value
-        value.startsWith("//") -> "https:$value"
-        else -> return null
+        // Keep support for the balancer format used by some RUTUBE player responses.
+        val balancer = root.optJSONObject("video_balancer")
+        val balancerUrl = balancer?.optString("m3u8").orEmpty()
+        if (balancerUrl.startsWith("https://")) return balancerUrl
+
+        val detail = root.optJSONObject("detail")
+        val reason = detail?.optString("type").orEmpty()
+        throw IllegalStateException(
+            if (reason.isNotBlank()) "RUTUBE did not return a live HLS stream: $reason"
+            else "RUTUBE did not return live_streams.hls"
+        )
+    } finally {
+        connection.disconnect()
     }
-    return normalized.takeIf { it.contains(".m3u8", ignoreCase = true) }
 }
 
 private fun extractVideoQualities(tracks: Tracks): List<VideoQuality> {

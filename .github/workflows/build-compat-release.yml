@@ -1,4 +1,4 @@
-name: Build Soloviev Live TV Box Compatibility 1.8.1
+name: Build Soloviev Live TV Box Compatibility 1.8.2
 
 on:
   push:
@@ -77,16 +77,16 @@ jobs:
           test -x "$APKSIGNER"
           "$APKSIGNER" verify --verbose "$RELEASE_APK"
           mkdir -p output
-          cp "$RELEASE_APK" "output/SolovievLiveTV-Compat-v1.8.1.apk"
-          cp "$DEBUG_APK" "output/SolovievLiveTV-Compat-v1.8.1-debug.apk"
-          sha256sum "output/SolovievLiveTV-Compat-v1.8.1.apk" | tee output/SHA256SUMS.txt
+          cp "$RELEASE_APK" "output/SolovievLiveTV-Compat-v1.8.2.apk"
+          cp "$DEBUG_APK" "output/SolovievLiveTV-Compat-v1.8.2-debug.apk"
+          sha256sum "output/SolovievLiveTV-Compat-v1.8.2.apk" | tee output/SHA256SUMS.txt
 
       - name: Upload signed Release APK
         uses: actions/upload-artifact@v4
         with:
-          name: SolovievLiveTV-Compat-release-v1.8.1
+          name: SolovievLiveTV-Compat-release-v1.8.2
           path: |
-            output/SolovievLiveTV-Compat-v1.8.1.apk
+            output/SolovievLiveTV-Compat-v1.8.2.apk
             output/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 30
@@ -94,8 +94,8 @@ jobs:
       - name: Upload Debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: SolovievLiveTV-Compat-debug-v1.8.1
-          path: output/SolovievLiveTV-Compat-v1.8.1-debug.apk
+          name: SolovievLiveTV-Compat-debug-v1.8.2
+          path: output/SolovievLiveTV-Compat-v1.8.2-debug.apk
           if-no-files-found: error
           retention-days: 7
 
@@ -103,15 +103,15 @@ jobs:
         if: github.event_name == 'push' && startsWith(github.event.head_commit.message, '[compat-release]')
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: compat-v1.8.1
-          name: Soloviev Live TV Box Compatibility 1.8.1
+          tag_name: compat-v1.8.2
+          name: Soloviev Live TV Box Compatibility 1.8.2
           draft: false
           prerelease: false
           files: |
-            output/SolovievLiveTV-Compat-v1.8.1.apk
+            output/SolovievLiveTV-Compat-v1.8.2.apk
             output/SHA256SUMS.txt
           body: |
-            ## Soloviev Live TV Box Compatibility 1.8.1
+            ## Soloviev Live TV Box Compatibility 1.8.2
 
             - Separate Android application ID: tv.soloviev.live.box4.compat. Installs alongside the standard Soloviev Live TV Box.
             - Native Media3 / ExoPlayer remains the primary playback path and does not depend on the TV box browser.
